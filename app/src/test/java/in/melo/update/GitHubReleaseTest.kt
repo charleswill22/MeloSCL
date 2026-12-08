@@ -19,7 +19,11 @@ class GitHubReleaseTest {
         assertTrue(Version.parse("v2")!! > Version.parse("1.99.99")!!)
         assertEquals(0, Version.parse("1.2.0")!!.compareTo(Version.parse("1.2")!!))
         assertTrue(Version.parse("1.2.2")!! < Version.parse("1.2.3")!!)
-        listOf("", "v", "1.2-beta", "1..2", "-1.2", "1.2.999999999999999999999999").forEach {
+        assertTrue(Version.parse("1.4.2-beta.1")!! < Version.parse("1.4.2-beta.2")!!)
+        assertTrue(Version.parse("1.4.2-beta.2")!! < Version.parse("1.4.2-beta.10")!!)
+        assertTrue(Version.parse("1.4.2-beta.10")!! < Version.parse("1.4.2")!!)
+        assertEquals("1.4.2-beta.1", Version.parse("v1.4.2-beta.1")!!.toString())
+        listOf("", "v", "1..2", "-1.2", "1.2-", "1.2.999999999999999999999999").forEach {
             assertNull(it, Version.parse(it))
         }
     }
@@ -32,10 +36,25 @@ class GitHubReleaseTest {
         assertEquals("## Added\n- Updates", release.notes)
     }
 
-    @Test fun excludesDraftsPrereleasesAndInvalidVersions() {
+    @Test fun excludesDraftsAndAllowsPrereleasesWhenEnabled() {
         assertNull(parse(release().put("draft", true).toString()))
-        assertNull(parse(release().put("prerelease", true).toString()))
-        assertNull(parse(release().put("tag_name", "v1.3.0-rc1").toString()))
+        assertNull(GitHubRelease.parse(release().put("prerelease", true).toString(), "aarush-io/Melo", false, includePrereleases = false))
+        assertNull(GitHubRelease.parse(release().put("tag_name", "v1.3.0-rc1").toString(), "aarush-io/Melo", false, includePrereleases = false))
+
+        val beta = release(asset("MeloSCL-v1.4.2-beta.2.apk"))
+            .put("tag_name", "v1.4.2-beta.2")
+            .put("prerelease", true)
+        val parsedBeta = parse(beta.toString())!!
+        assertEquals("v1.4.2-beta.2", parsedBeta.tag)
+        assertEquals("MeloSCL-v1.4.2-beta.2.apk", parsedBeta.apk!!.name)
+
+        val listJson = JSONArray()
+            .put(release().put("tag_name", "v1.4.2-beta.3").put("draft", true))
+            .put(beta)
+            .put(release().put("tag_name", "v1.4.2-beta.1").put("prerelease", true))
+            .toString()
+        val picked = GitHubRelease.parseList(listJson, "aarush-io/Melo", tv = false, includePrereleases = true)!!
+        assertEquals("v1.4.2-beta.2", picked.tag)
     }
 
     @Test fun neverDownloadsFromAnotherRepositoryOrUntrustedUrl() {

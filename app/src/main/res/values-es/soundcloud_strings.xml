@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_source_soundcloud">SoundCloud</string>
+    <string name="soundcloud_connect_title">Conectar SoundCloud</string>
+    <string name="soundcloud_connect_subtitle">Inicia sesión para cargar tus me gusta y playlists</string>
+    <string name="soundcloud_accounts_section">Cuentas de SoundCloud</string>
+    <string name="soundcloud_accounts_footer">Toca una cuenta para cambiar. Al quitar una cuenta sus playlists siguen en SoundCloud.</string>
+    <string name="soundcloud_account_in_use">Cuenta activa</string>
+    <string name="soundcloud_add_account">Añadir cuenta de SoundCloud</string>
+    <string name="soundcloud_add_account_subtitle">Iniciar sesión con otra cuenta de SoundCloud</string>
+    <string name="soundcloud_disconnect_title">Desconectar SoundCloud</string>
+    <string name="soundcloud_disconnect_confirm">¿Desconectar SoundCloud?</string>
+    <string name="soundcloud_disconnect_subtitle">Tus playlists y me gusta permanecen en SoundCloud.</string>
+    <string name="soundcloud_disconnect_action">Desconectar</string>
+    <string name="soundcloud_forget_confirm">¿Quitar %1$s?</string>
+    <string name="soundcloud_forget_action">Quitar cuenta</string>
+    <string name="soundcloud_session_closed">La sesión de SoundCloud expiró. Inicia sesión de nuevo.</string>
+    <string name="soundcloud_signin_title">Iniciar sesión en SoundCloud</string>
+    <string name="soundcloud_signin_failed">No se pudo verificar la cuenta de SoundCloud.</string>
+    <string name="soundcloud_signin_web_tab">Navegador</string>
+    <string name="soundcloud_signin_token_tab">Token</string>
+    <string name="soundcloud_signin_token_hint">Pega tu oauth_token de SoundCloud (2-...)</string>
+    <string name="soundcloud_signin_token_connect">Conectar</string>
+    <string name="soundcloud_likes_playlist">Me gusta de SoundCloud</string>
+    <string name="soundcloud_go_plus_unavailable">\"%1$s\" es una pista SoundCloud Go+ y no se pudo acceder.</string>
+    <string name="soundcloud_search_failed">No se pudo buscar en SoundCloud.</string>
+</resources>

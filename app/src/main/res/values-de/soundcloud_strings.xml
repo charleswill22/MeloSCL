@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_source_soundcloud">SoundCloud</string>
+    <string name="soundcloud_connect_title">SoundCloud verbinden</string>
+    <string name="soundcloud_connect_subtitle">Anmelden, um Likes und Playlists zu laden</string>
+    <string name="soundcloud_accounts_section">SoundCloud-Konten</string>
+    <string name="soundcloud_accounts_footer">Tippe zum Wechseln auf ein Konto. Beim Entfernen bleiben Playlists auf SoundCloud.</string>
+    <string name="soundcloud_account_in_use">Aktives Konto</string>
+    <string name="soundcloud_add_account">SoundCloud-Konto hinzufügen</string>
+    <string name="soundcloud_add_account_subtitle">Mit einem anderen SoundCloud-Konto anmelden</string>
+    <string name="soundcloud_disconnect_title">SoundCloud trennen</string>
+    <string name="soundcloud_disconnect_confirm">SoundCloud trennen?</string>
+    <string name="soundcloud_disconnect_subtitle">Deine Playlists und Likes bleiben auf SoundCloud.</string>
+    <string name="soundcloud_disconnect_action">Trennen</string>
+    <string name="soundcloud_forget_confirm">%1$s entfernen?</string>
+    <string name="soundcloud_forget_action">Konto entfernen</string>
+    <string name="soundcloud_session_closed">SoundCloud-Sitzung abgelaufen. Bitte erneut anmelden.</string>
+    <string name="soundcloud_signin_title">Bei SoundCloud anmelden</string>
+    <string name="soundcloud_signin_failed">SoundCloud-Konto konnte nicht überprüft werden.</string>
+    <string name="soundcloud_signin_web_tab">Browser</string>
+    <string name="soundcloud_signin_token_tab">Token</string>
+    <string name="soundcloud_signin_token_hint">SoundCloud oauth_token einfügen (2-...)</string>
+    <string name="soundcloud_signin_token_connect">Verbinden</string>
+    <string name="soundcloud_likes_playlist">SoundCloud-Likes</string>
+    <string name="soundcloud_go_plus_unavailable">\"%1$s\" ist ein SoundCloud Go+-Titel und kann nicht abgespielt werden.</string>
+    <string name="soundcloud_search_failed">Suche auf SoundCloud fehlgeschlagen.</string>
+</resources>

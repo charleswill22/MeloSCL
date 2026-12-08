@@ -178,18 +178,33 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
         .setDisplayName(context.getString(name))
         .build()
 
-    /** Songs from YouTube Music and the device always; Spotify songs through the app's account. */
+    /** Songs from YouTube Music, SoundCloud (signed in) and the device; Spotify songs through the app's account. */
     private fun canLike(track: Music) = track.isYouTubeTrack || track.isLocalTrack ||
+        (track.id.startsWith(`in`.melo.data.soundcloud.SC_TRACK_PREFIX) && `in`.melo.data.soundcloud.SoundCloudAccount.signedIn) ||
         (AutoBridge.toggleFavorite != null && track.id.startsWith("spotify:track:"))
 
-    private fun isLiked(track: Music) = AutoBridge.isFavorite?.invoke(track.id) ?: deviceLikes().any { it.id == track.id }
+    private fun isLiked(track: Music) = AutoBridge.isFavorite?.invoke(track.id)
+        ?: (deviceLikes().any { it.id == track.id } || soundCloudLikes().any { it.id == track.id })
 
     private fun deviceLikes() = decodePins(preferences.getString(KEY_LIKES, null))
+    private fun soundCloudLikes() = decodePins(preferences.getString(KEY_SOUNDCLOUD_LIKES, null))
+    private fun soundCloudPlaylists() = decodePins(preferences.getString(KEY_SOUNDCLOUD_PLAYLISTS, null))
 
     private fun toggleLike(player: Player) {
         val track = player.currentMediaItem?.let(::musicOf) ?: return
         if (!canLike(track)) return
         AutoBridge.toggleFavorite?.let { toggle -> toggle(track); return }
+        // The app is closed: handle SoundCloud likes directly when signed in.
+        if (track.id.startsWith(`in`.melo.data.soundcloud.SC_TRACK_PREFIX)) {
+            val scId = track.id.removePrefix(`in`.melo.data.soundcloud.SC_TRACK_PREFIX).toLongOrNull() ?: return
+            if (!`in`.melo.data.soundcloud.SoundCloudAccount.signedIn) return
+            val likes = soundCloudLikes()
+            val liked = likes.none { it.id == track.id }
+            val next = if (liked) listOf(track) + likes else likes.filterNot { it.id == track.id }
+            preferences.edit().putString(KEY_SOUNDCLOUD_LIKES, encodePins(next)).apply()
+            scope.launch(Dispatchers.IO) { runCatching { `in`.melo.data.soundcloud.SoundCloudLibrary.setTrackLiked(scId, liked) } }
+            return
+        }
         // The app is closed: the like is kept as the app keeps it, and YouTube Music hears of it.
         val likes = deviceLikes()
         val liked = likes.none { it.id == track.id }
@@ -212,6 +227,12 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
     }
 
     private fun radioOf(seed: Music): List<Music> {
+        if (seed.id.startsWith(`in`.melo.data.soundcloud.SC_TRACK_PREFIX)) {
+            val scId = seed.id.removePrefix(`in`.melo.data.soundcloud.SC_TRACK_PREFIX).toLongOrNull() ?: return emptyList()
+            return runCatching { `in`.melo.data.soundcloud.SoundCloudCatalog.fetchRelatedTracks(scId, limit = 25) }
+                .getOrDefault(emptyList())
+                .filterNot { it.id == seed.id }
+        }
         val videoId = seed.youTubeVideoId ?: `in`.melo.data.youtube.TrackMatcher.resolve(`in`.melo.data.youtube.MatchQuery(
             key = seed.id, title = seed.title, artists = seed.subtitle, durationMs = seed.durationMs, album = seed.album,
         )) ?: return emptyList()
@@ -437,8 +458,24 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
         return runCatching { catalog.loadLibrary() }.getOrNull().also { cachedLibrary = version to it }
     }
 
-    private fun playlists(): List<Music> =
-        LocalPlaylistStore(context).playlists.value.map { it.asMusic() } + library()?.playlists.orEmpty()
+    private fun playlists(): List<Music> {
+        val scLikes = soundCloudLikes()
+        val scLikesItem = if (`in`.melo.data.soundcloud.SoundCloudAccount.signedIn || scLikes.isNotEmpty()) {
+            listOf(
+                Music(
+                    id = `in`.melo.data.soundcloud.SC_LIKES_ID,
+                    title = context.getString(R.string.soundcloud_likes_playlist),
+                    subtitle = `in`.melo.data.soundcloud.SoundCloudAccount.info.value?.username ?: "SoundCloud",
+                    kind = MusicKind.Playlist,
+                    imageUrl = scLikes.firstOrNull()?.imageUrl ?: `in`.melo.data.soundcloud.SoundCloudAccount.info.value?.avatarUrl,
+                ),
+            )
+        } else emptyList()
+        return scLikesItem +
+            LocalPlaylistStore(context).playlists.value.map { it.asMusic() } +
+            soundCloudPlaylists() +
+            library()?.playlists.orEmpty()
+    }
 
     /** What a collection is when only its id is known, from the id's own form. */
     private fun guess(id: String): Music {
@@ -463,6 +500,17 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
         return withTimeoutOrNull(LOAD_TIMEOUT_MS) {
             runCatching {
                 when {
+                    id == `in`.melo.data.soundcloud.SC_LIKES_ID -> soundCloudLikes().ifEmpty {
+                        `in`.melo.data.soundcloud.SoundCloudAccount.info.value?.id?.let { uid ->
+                            `in`.melo.data.soundcloud.SoundCloudLibrary.fetchAllLikes(uid, maxPages = 6)
+                        }.orEmpty()
+                    }
+                    id.startsWith(`in`.melo.data.soundcloud.SC_PLAYLIST_PREFIX) ->
+                        id.removePrefix(`in`.melo.data.soundcloud.SC_PLAYLIST_PREFIX).toLongOrNull()
+                            ?.let { `in`.melo.data.soundcloud.SoundCloudLibrary.fetchPlaylist(it).second }
+                    id.startsWith(`in`.melo.data.soundcloud.SC_USER_PREFIX) ->
+                        id.removePrefix(`in`.melo.data.soundcloud.SC_USER_PREFIX).toLongOrNull()
+                            ?.let { `in`.melo.data.soundcloud.SoundCloudCatalog.fetchUserTopTracks(it) }
                     id.startsWith(YTM_PLAYLIST_PREFIX) -> `in`.melo.data.youtube.YouTubeMusic.playlist(id.removePrefix(YTM_PLAYLIST_PREFIX)).tracks
                     id.startsWith(YTM_ALBUM_PREFIX) -> `in`.melo.data.youtube.YouTubePages.album(id.removePrefix(YTM_ALBUM_PREFIX)).tracks
                     id.startsWith(YTM_ARTIST_PREFIX) -> `in`.melo.data.youtube.YouTubePages.artist(id.removePrefix(YTM_ARTIST_PREFIX)).tracks
@@ -583,6 +631,8 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
         private const val SEARCH_COLLECTIONS = 6
         private const val LOAD_TIMEOUT_MS = 8_000L
         private const val KEY_LIKES = "youtube_likes"
+        private const val KEY_SOUNDCLOUD_LIKES = "soundcloud_likes"
+        private const val KEY_SOUNDCLOUD_PLAYLISTS = "soundcloud_playlists"
         private const val KEY_HOME_FEED = "home_feed"
         private const val SEARCH_SUPPORTED = "android.media.browse.SEARCH_SUPPORTED"
         private const val DOWNLOAD_STATUS = "android.media.extra.DOWNLOAD_STATUS"

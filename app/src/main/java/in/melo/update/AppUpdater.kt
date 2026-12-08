@@ -80,7 +80,7 @@ internal class AppUpdater private constructor(context: Context) {
         if (manual) mutable.value = UpdateState.Checking
         job = scope.launch {
             try {
-                val release = withContext(Dispatchers.IO) { fetch("${GitHubRelease.API}/latest") }
+                val release = withContext(Dispatchers.IO) { fetchLatest("${GitHubRelease.API}?per_page=10") }
                 val installed = Version.parse(BuildConfig.VERSION_NAME)
                 if (release != null && installed != null && Version.parse(release.tag)!! > installed) {
                     newer.value = release
@@ -122,7 +122,17 @@ internal class AppUpdater private constructor(context: Context) {
         }
     }
 
+    private fun fetchLatest(url: String): GitHubRelease? {
+        val text = fetchJson(url) ?: return null
+        return GitHubRelease.parseList(text)
+    }
+
     private fun fetch(url: String): GitHubRelease? {
+        val text = fetchJson(url) ?: return null
+        return GitHubRelease.parse(text) ?: throw IOException("Unsupported release")
+    }
+
+    private fun fetchJson(url: String): String? {
         val call = client.newCall(request(url).header("Accept", "application/vnd.github+json").build())
         activeCall.set(call)
         try { call.execute().use { response ->
@@ -141,7 +151,7 @@ internal class AppUpdater private constructor(context: Context) {
                 output.toByteArray()
             }
             if (bytes.size > 2 * 1024 * 1024) throw IOException("Release response too large")
-            return GitHubRelease.parse(bytes.toString(Charsets.UTF_8)) ?: throw IOException("Unsupported release")
+            return bytes.toString(Charsets.UTF_8)
         } } finally { activeCall.compareAndSet(call, null) }
     }
 

@@ -7,15 +7,16 @@ plugins {
 }
 
 // Firebase setup is optional for local builds until the app owner adds app/google-services.json.
-// A separate test installation (-PmeloTestApplicationId) has no Firebase client and sends no analytics
-// or crash reports.
-if (file("google-services.json").isFile && !project.hasProperty("meloTestApplicationId")) {
+// A separate test installation (-PmeloTestApplicationId) or fork (MeloSCL) has no Firebase client
+// and sends no analytics or crash reports.
+val resolvedApplicationId = providers.gradleProperty("meloTestApplicationId").getOrElse("in.melo.scl")
+if (file("google-services.json").isFile && resolvedApplicationId == "in.melo") {
     apply(plugin = "com.google.gms.google-services")
     // Uploads each release's R8 mapping file, so crash reports show readable stack traces.
     apply(plugin = "com.google.firebase.crashlytics")
 }
 
-val updateRepository = providers.gradleProperty("meloUpdateRepository").getOrElse("aarush-io/melo")
+val updateRepository = providers.gradleProperty("meloUpdateRepository").getOrElse("charleswill22/MeloSCL")
 require(updateRepository.isEmpty() || updateRepository.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"))) {
     "meloUpdateRepository must be owner/repository"
 }
@@ -45,11 +46,11 @@ android {
 
     defaultConfig {
         // A separate installation keeps the regular account and downloads intact during device tests.
-        applicationId = providers.gradleProperty("meloTestApplicationId").getOrElse("in.melo")
+        applicationId = resolvedApplicationId
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "1.4.1"
+        versionCode = 12
+        versionName = "1.4.2-beta.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // A fork must never offer the upstream APK as an update.
         buildConfigField("String", "UPDATE_REPOSITORY", "\"$updateRepository\"")
@@ -152,6 +153,7 @@ dependencies {
     implementation("com.google.firebase:firebase-analytics")
     implementation("com.google.firebase:firebase-crashlytics")
     implementation("androidx.activity:activity-compose:1.11.0")
+    implementation("androidx.browser:browser:1.8.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     implementation("androidx.lifecycle:lifecycle-process:2.9.4")

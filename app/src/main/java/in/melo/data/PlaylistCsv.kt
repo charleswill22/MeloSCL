@@ -54,6 +54,7 @@ object PlaylistCsv {
     fun sourceName(source: MusicSource) = when (source) {
         MusicSource.Spotify -> "spotify"
         MusicSource.YouTubeMusic -> "youtube_music"
+        MusicSource.SoundCloud -> "soundcloud"
         MusicSource.Local -> "local"
         MusicSource.Addon -> "addon"
     }
@@ -61,6 +62,9 @@ object PlaylistCsv {
     private fun link(track: Music): String = when {
         track.id.startsWith("spotify:track:") -> "https://open.spotify.com/track/" + track.id.substringAfterLast(':')
         track.id.startsWith(YTM_TRACK_PREFIX) -> "https://music.youtube.com/watch?v=" + track.id.removePrefix(YTM_TRACK_PREFIX)
+        track.id.startsWith(`in`.melo.data.soundcloud.SC_TRACK_PREFIX) ->
+            track.id.removePrefix(`in`.melo.data.soundcloud.SC_TRACK_PREFIX).toLongOrNull()
+                ?.let { `in`.melo.data.soundcloud.SoundCloudTrackMetaStore.get(it)?.permalinkUrl }.orEmpty()
         else -> track.mediaUri.orEmpty()
     }
 

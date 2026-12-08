@@ -983,10 +983,15 @@ private fun AccountSettings(model: MeloModel, navController: NavHostController) 
     val google by model.youTubeAccount.collectAsStateWithLifecycle()
     val googleAccounts by model.youTubeAccounts.collectAsStateWithLifecycle()
     val activeGoogle by model.youTubeActiveAccount.collectAsStateWithLifecycle()
+    val soundCloud by model.soundCloudAccount.collectAsStateWithLifecycle()
+    val soundCloudAccounts by model.soundCloudAccounts.collectAsStateWithLifecycle()
+    val activeSoundCloud by model.soundCloudActiveAccount.collectAsStateWithLifecycle()
     val spotifyProfile by model.spotifyAccountProfile.collectAsStateWithLifecycle()
     var confirmSpotify by remember { mutableStateOf(false) }
     var confirmGoogle by remember { mutableStateOf(false) }
+    var confirmSoundCloud by remember { mutableStateOf(false) }
     var forgetGoogle by remember { mutableStateOf<`in`.melo.data.youtube.YouTubeSavedAccount?>(null) }
+    var forgetSoundCloud by remember { mutableStateOf<`in`.melo.data.soundcloud.SoundCloudSavedAccount?>(null) }
     SettingsScaffold(stringResource(R.string.settings_accounts_title), navController) {
         `in`.melo.presentation.components.MeloGroupedList {
             if (discovery.spotifyEnabled) SettingsAccountRow(
@@ -1016,6 +1021,20 @@ private fun AccountSettings(model: MeloModel, navController: NavHostController) 
                 onClick = { navController.navigateSafely(Screen.GoogleSignIn.route) },
                 trailingIcon = { SettingsChevron() },
             )
+            val scAccount = soundCloud
+            if (scAccount != null && soundCloudAccounts.isEmpty()) SettingsAccountRow(
+                title = scAccount.username,
+                subtitle = scAccount.subscriptionPlan ?: stringResource(R.string.search_source_soundcloud),
+                picture = { AccountPicture(scAccount.avatarUrl) },
+                onClick = { model.refreshSoundCloudLibrary() },
+                trailing = { Icon(meloPainter(R.drawable.ic_source_soundcloud), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+            ) else if (soundCloudAccounts.isEmpty()) SettingsItem(
+                title = stringResource(R.string.soundcloud_connect_title),
+                subtitle = stringResource(R.string.soundcloud_connect_subtitle),
+                leadingIcon = { Icon(meloPainter(R.drawable.ic_source_soundcloud), null, tint = MaterialTheme.colorScheme.secondary) },
+                onClick = { navController.navigateSafely(Screen.SoundCloudSignIn.route) },
+                trailingIcon = { SettingsChevron() },
+            )
         }
         // Every Google account kept on this device: a tap puts one in use, the cross forgets it.
         if (googleAccounts.isNotEmpty()) SettingsSection(title = stringResource(R.string.google_accounts_section), footer = stringResource(R.string.google_accounts_footer)) {
@@ -1042,6 +1061,34 @@ private fun AccountSettings(model: MeloModel, navController: NavHostController) 
                 trailingIcon = { SettingsChevron() },
             )
         }
+        if (soundCloudAccounts.isNotEmpty()) SettingsSection(
+            title = stringResource(R.string.soundcloud_accounts_section),
+            footer = stringResource(R.string.soundcloud_accounts_footer),
+        ) {
+            soundCloudAccounts.forEach { saved ->
+                val inUse = saved.id == activeSoundCloud
+                val planLabel = saved.info.subscriptionPlan ?: stringResource(R.string.search_source_soundcloud)
+                SettingsAccountRow(
+                    title = saved.info.username,
+                    subtitle = if (inUse) stringResource(R.string.soundcloud_account_in_use) else planLabel,
+                    picture = { AccountPicture(saved.info.avatarUrl) },
+                    onClick = { model.switchSoundCloud(saved.id) },
+                    trailing = {
+                        if (inUse) Icon(MeloIcons.Check, stringResource(R.string.soundcloud_account_in_use), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                        else androidx.compose.material3.IconButton(onClick = { forgetSoundCloud = saved }) {
+                            Icon(MeloIcons.Close, stringResource(R.string.soundcloud_forget_action), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    },
+                )
+            }
+            SettingsItem(
+                title = stringResource(R.string.soundcloud_add_account),
+                subtitle = stringResource(R.string.soundcloud_add_account_subtitle),
+                leadingIcon = { Icon(MeloIcons.Add, null, tint = MaterialTheme.colorScheme.secondary) },
+                onClick = { navController.navigateSafely(Screen.SoundCloudSignIn.route) },
+                trailingIcon = { SettingsChevron() },
+            )
+        }
         SettingsSection(title = stringResource(R.string.settings_section_links), footer = stringResource(R.string.settings_spotify_links_subtitle)) {
             SettingsItem(
                 title = stringResource(R.string.settings_spotify_links_title),
@@ -1063,9 +1110,10 @@ private fun AccountSettings(model: MeloModel, navController: NavHostController) 
                 trailingIcon = { SettingsChevron() },
             )
         }
-        if (discovery.spotifyEnabled || google != null) `in`.melo.presentation.components.MeloGroupedList {
+        if (discovery.spotifyEnabled || google != null || soundCloud != null) `in`.melo.presentation.components.MeloGroupedList {
             if (discovery.spotifyEnabled) SettingsDestructiveRow(stringResource(R.string.settings_logout_spotify)) { confirmSpotify = true }
             if (google != null) SettingsDestructiveRow(stringResource(R.string.google_disconnect_title)) { confirmGoogle = true }
+            if (soundCloud != null) SettingsDestructiveRow(stringResource(R.string.soundcloud_disconnect_title)) { confirmSoundCloud = true }
         }
     }
     if (confirmSpotify) SettingsConfirmDialog(
@@ -1089,6 +1137,22 @@ private fun AccountSettings(model: MeloModel, navController: NavHostController) 
             confirm = stringResource(R.string.google_disconnect_action),
             onConfirm = { model.forgetGoogle(saved.id) },
             onDismiss = { forgetGoogle = null },
+        )
+    }
+    if (confirmSoundCloud) SettingsConfirmDialog(
+        title = stringResource(R.string.soundcloud_disconnect_confirm),
+        text = stringResource(R.string.soundcloud_disconnect_subtitle),
+        confirm = stringResource(R.string.soundcloud_disconnect_action),
+        onConfirm = { model.disconnectSoundCloud() },
+        onDismiss = { confirmSoundCloud = false },
+    )
+    forgetSoundCloud?.let { saved ->
+        SettingsConfirmDialog(
+            title = stringResource(R.string.soundcloud_forget_confirm, saved.info.username),
+            text = stringResource(R.string.soundcloud_disconnect_subtitle),
+            confirm = stringResource(R.string.soundcloud_disconnect_action),
+            onConfirm = { model.forgetSoundCloud(saved.id) },
+            onDismiss = { forgetSoundCloud = null },
         )
     }
 }

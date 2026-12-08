@@ -40,6 +40,7 @@ fun SourceBadge(source: MusicSource, modifier: Modifier = Modifier, tint: Color 
     val description = stringResource(when (source) {
         MusicSource.Spotify -> R.string.source_spotify
         MusicSource.YouTubeMusic -> R.string.source_youtube
+        MusicSource.SoundCloud -> R.string.search_source_soundcloud
         MusicSource.Local -> R.string.source_local
         MusicSource.Addon -> R.string.source_addon
     })
@@ -47,6 +48,7 @@ fun SourceBadge(source: MusicSource, modifier: Modifier = Modifier, tint: Color 
     when (source) {
         MusicSource.Spotify -> Icon(meloPainter(R.drawable.ic_source_spotify), description, iconModifier, tint = tint)
         MusicSource.YouTubeMusic -> Icon(meloPainter(R.drawable.ic_source_youtube_music), description, iconModifier, tint = tint)
+        MusicSource.SoundCloud -> Icon(meloPainter(R.drawable.ic_source_soundcloud), description, iconModifier, tint = tint)
         MusicSource.Local -> Icon(MeloIcons.Folder, description, iconModifier, tint = tint)
         MusicSource.Addon -> Icon(MeloIcons.Link, description, iconModifier, tint = tint)
     }

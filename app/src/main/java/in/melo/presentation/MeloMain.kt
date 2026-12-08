@@ -195,7 +195,7 @@ fun MeloMain(model: MeloModel, pendingSharedLink: String? = null, onSharedLinkHa
     var isSearchBarActive by remember { mutableStateOf(false) }
     val routesWithHiddenNavigationBar = remember {
         setOf(Screen.Settings.route, Screen.Equalizer.route, Screen.SettingsCategory.route, Screen.PlaylistDetail.route, Screen.AlbumDetail.route,
-            Screen.ArtistDetail.route, Screen.PodcastDetail.route, Screen.Convert.route, Screen.GoogleSignIn.route, Screen.DiscordLogin.route)
+            Screen.ArtistDetail.route, Screen.PodcastDetail.route, Screen.Convert.route, Screen.GoogleSignIn.route, Screen.SoundCloudSignIn.route, Screen.DiscordLogin.route)
     }
     val shouldHideNavigationBar by remember(currentRoute, isSearchBarActive) {
         derivedStateOf {
@@ -331,7 +331,9 @@ fun MeloMain(model: MeloModel, pendingSharedLink: String? = null, onSharedLinkHa
     val surfaceStyle = `in`.melo.ui.glass.LocalMeloSurface.current.style
     // A sign-in page is a WebView: recorded into the glass layers, its surface is drawn twice and
     // blinks every other frame. Nothing on those pages is glass, so the recording pauses there.
-    val onWebPage = currentRoute == Screen.GoogleSignIn.route || currentRoute == Screen.DiscordLogin.route
+    val onWebPage = currentRoute == Screen.GoogleSignIn.route ||
+        currentRoute == Screen.SoundCloudSignIn.route ||
+        currentRoute == Screen.DiscordLogin.route
     val recordBackdrop = surfaceStyle != `in`.melo.ui.glass.MeloSurfaceStyle.SOLID && `in`.melo.ui.glass.isGlassSupported() &&
         !onWebPage
     // The colour background: soft blobs in the playing song's colour (the colour of the chosen
@@ -353,10 +355,11 @@ fun MeloMain(model: MeloModel, pendingSharedLink: String? = null, onSharedLinkHa
     } else null
     val appIconContext = androidx.compose.ui.platform.LocalContext.current
     val appIcon by remember(appIconContext) { `in`.melo.data.AppIcon.live(appIconContext) }.collectAsStateWithLifecycle()
-    val ambientPrimary = ambientSongTint ?: (appIcon ?: `in`.melo.data.AppIcon.Default).ambient
+    val activeIcon = appIcon ?: `in`.melo.data.AppIcon.Default
+    val ambientPrimary = ambientSongTint ?: activeIcon.ambient
     val ambientSecondary = if (ambientSongTint != null && !ambientArtColors.isNullOrEmpty()) {
         ambientArtColors[0]
-    } else `in`.melo.presentation.components.ambientCompanion(ambientPrimary)
+    } else activeIcon.ambientSecondary ?: `in`.melo.presentation.components.ambientCompanion(ambientPrimary)
     // The pages are hidden under the open player, so the blobs behind them hold still there.
     val playerCoversPages by remember {
         derivedStateOf { playerViewModel.playerContentExpansionFraction.value > 0.99f }

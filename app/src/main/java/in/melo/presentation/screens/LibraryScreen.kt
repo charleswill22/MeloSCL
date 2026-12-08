@@ -137,8 +137,9 @@ import kotlinx.coroutines.launch
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import `in`.melo.presentation.components.MeloTextField
 
-private val accountTabs = listOf(LibraryTabId.PLAYLISTS, LibraryTabId.LIKED, LibraryTabId.ALBUMS, LibraryTabId.ARTISTS, LibraryTabId.LOCAL, LibraryTabId.DOWNLOADS)
-/** Without a Spotify account there are no liked songs, saved albums or followed artists. */
+// Liked songs from Spotify and SoundCloud live as pinned playlists inside PLAYLISTS (matching Spotify's own UI).
+private val accountTabs = listOf(LibraryTabId.PLAYLISTS, LibraryTabId.ALBUMS, LibraryTabId.ARTISTS, LibraryTabId.LOCAL, LibraryTabId.DOWNLOADS)
+/** Without a Spotify account there are no saved albums or followed artists. */
 private val guestTabs = listOf(LibraryTabId.PLAYLISTS, LibraryTabId.LOCAL, LibraryTabId.DOWNLOADS)
 
 /** The first option of a tab is what it opens with until another is chosen. */
@@ -213,7 +214,8 @@ fun LibraryScreen(model: MeloModel, navController: NavHostController, paddingVal
     val haptics = LocalHapticFeedback.current
     val requestedTab by ui.requestedLibraryTab.collectAsStateWithLifecycle()
     LaunchedEffect(requestedTab) {
-        val requested = libraryTabs.indexOfFirst { it.storageKey == requestedTab }
+        val targetKey = if (requestedTab == LibraryTabId.LIKED.storageKey) LibraryTabId.PLAYLISTS.storageKey else requestedTab
+        val requested = libraryTabs.indexOfFirst { it.storageKey == targetKey }
         if (requested >= 0) { pagerState.scrollToPage(requested); ui.requestedLibraryTab.value = null }
     }
     val currentTab = libraryTabs[pagerState.currentPage.coerceIn(0, libraryTabs.lastIndex)]
@@ -245,6 +247,9 @@ fun LibraryScreen(model: MeloModel, navController: NavHostController, paddingVal
     val localPlaylists by model.localPlaylists.collectAsStateWithLifecycle()
     val youTubePlaylists by model.youTubePlaylists.collectAsStateWithLifecycle()
     val youTubeLoading by model.youTubeLoading.collectAsStateWithLifecycle()
+    val soundCloudAccount by model.soundCloudAccount.collectAsStateWithLifecycle()
+    val soundCloudPlaylists by model.soundCloudPlaylists.collectAsStateWithLifecycle()
+    val soundCloudLikes by model.soundCloudLikes.collectAsStateWithLifecycle()
     val localTracks by model.localTracks.collectAsStateWithLifecycle()
     val localTitle = stringResource(R.string.library_tab_local)
     val downloads by ui.downloads.collectAsStateWithLifecycle()
@@ -274,9 +279,16 @@ fun LibraryScreen(model: MeloModel, navController: NavHostController, paddingVal
         )
     }
 
-    val filteredPlaylists = remember(localPlaylists, youTubePlaylists, content?.playlists, searchQuery, sortKeys, listening) {
-        (localPlaylists.map { it.asMusic() } + youTubePlaylists + content?.playlists.orEmpty())
-            .sortedFor(sortOf(LibraryTabId.PLAYLISTS), listening).matchingLibrarySearch(searchQuery)
+    val pinnedLikesPlaylists = remember(discovery.spotifyEnabled, content?.savedTrackCount, soundCloudAccount, soundCloudLikes.size) {
+        buildList {
+            if (discovery.spotifyEnabled) add(ui.likedSongs)
+            model.soundCloudLikesItem()?.let(::add)
+        }
+    }
+    val filteredPlaylists = remember(pinnedLikesPlaylists, localPlaylists, youTubePlaylists, soundCloudPlaylists, content?.playlists, searchQuery, sortKeys, listening) {
+        val regular = (localPlaylists.map { it.asMusic() } + youTubePlaylists + soundCloudPlaylists + content?.playlists.orEmpty())
+            .sortedFor(sortOf(LibraryTabId.PLAYLISTS), listening)
+        (pinnedLikesPlaylists + regular).distinctBy(Music::id).matchingLibrarySearch(searchQuery)
     }
     val filteredAlbums = remember(content?.albums, searchQuery, sortKeys, listening) {
         content?.albums.orEmpty().sortedFor(sortOf(LibraryTabId.ALBUMS), listening).matchingLibrarySearch(searchQuery)
@@ -465,7 +477,7 @@ fun LibraryScreen(model: MeloModel, navController: NavHostController, paddingVal
                                 HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                                     val tab = libraryTabs[page]
                                     val isEmpty = when (tab) {
-                                        LibraryTabId.PLAYLISTS -> localPlaylists.isEmpty() && youTubePlaylists.isEmpty() && content.playlists.isEmpty()
+                                        LibraryTabId.PLAYLISTS -> pinnedLikesPlaylists.isEmpty() && localPlaylists.isEmpty() && youTubePlaylists.isEmpty() && soundCloudPlaylists.isEmpty() && content.playlists.isEmpty()
                                         LibraryTabId.LIKED -> content.savedTrackCount == 0
                                         LibraryTabId.ALBUMS -> content.albums.isEmpty()
                                         LibraryTabId.ARTISTS -> content.artists.isEmpty()

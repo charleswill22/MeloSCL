@@ -68,13 +68,17 @@ private val CARD_TALLY = Regex(
 private val CARD_DURATION = Regex("\\d+:\\d{2}(:\\d{2})?")
 
 /** Where a track's audio comes from. */
-enum class MusicSource { Local, Spotify, YouTubeMusic, Addon }
+enum class MusicSource { Local, Spotify, YouTubeMusic, Addon, SoundCloud }
 
 val Music.source: MusicSource get() = musicSourceOf(id)
 
 fun musicSourceOf(id: String): MusicSource = when {
     isLocalTrackId(id) -> MusicSource.Local
     `in`.melo.data.addons.AddonUris.isAddonTrack(id) -> MusicSource.Addon
+    id.startsWith(`in`.melo.data.soundcloud.SC_TRACK_PREFIX) ||
+        id.startsWith(`in`.melo.data.soundcloud.SC_PLAYLIST_PREFIX) ||
+        id.startsWith(`in`.melo.data.soundcloud.SC_USER_PREFIX) ||
+        id == `in`.melo.data.soundcloud.SC_LIKES_ID -> MusicSource.SoundCloud
     id.startsWith(`in`.melo.data.youtube.YTM_TRACK_PREFIX) || id.startsWith(`in`.melo.data.youtube.YTM_ALBUM_PREFIX) ||
         id.startsWith(`in`.melo.data.youtube.YTM_ARTIST_PREFIX) -> MusicSource.YouTubeMusic
     else -> MusicSource.Spotify

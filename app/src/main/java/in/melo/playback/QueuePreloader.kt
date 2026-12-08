@@ -111,6 +111,7 @@ internal class QueuePreloader(
                     preloadRange(current, player.mediaItemCount, s.preloadTracks).map { player.getMediaItemAt(it) }
                 } else emptyList()
                 fillYouTube(items.drop(1).filter { YouTubeUris.isYouTube(it.localConfiguration?.uri) }.take(MAX_YOUTUBE_AHEAD), s)
+                fillSoundCloud(items.drop(1).filter { `in`.melo.data.soundcloud.SoundCloudUris.parseTrackId(it.localConfiguration?.uri) != null }.take(MAX_YOUTUBE_AHEAD), s)
                 withContext(Dispatchers.IO) { index.flush() }
             } while (revision != observed && currentCoroutineContext().isActive)
         }
@@ -132,6 +133,51 @@ internal class QueuePreloader(
             // player's to report, never a reason to stop the app.
             catch (_: Exception) { }
             finally { writer.cancel() }
+        }
+    }
+
+    /** Pre-warms upcoming SoundCloud progressive tracks into [SoundCloudAudioCache] for gapless/crossfade transitions. */
+    private suspend fun fillSoundCloud(items: List<MediaItem>, s: `in`.melo.data.preferences.AppSettings) {
+        if (items.isEmpty()) return
+        val cacheFactory = CacheDataSource.Factory()
+            .setCache(SoundCloudAudioCache.cache(app))
+            .setUpstreamDataSourceFactory(androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(`in`.melo.data.soundcloud.SoundCloudClient.mediaHttp))
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        for (item in items) {
+            if (!NetworkMonitor.online.value || (!s.preloadOnMobile && connectivity.isActiveNetworkMetered)) return
+            val scId = `in`.melo.data.soundcloud.SoundCloudUris.parseTrackId(item.localConfiguration?.uri) ?: continue
+            val scCacheKey = `in`.melo.data.soundcloud.SoundCloudUris.cacheKey(scId)
+            val alreadyCached = withContext(Dispatchers.IO) {
+                scCacheKey in SoundCloudAudioCache.cache(app).keys ||
+                    DownloadCenter.scFileKey(item.mediaId) in DownloadCenter.cache(app).keys
+            }
+            if (alreadyCached) continue
+            val meta = item.mediaMetadata
+            val resolved = runCatching {
+                withContext(Dispatchers.IO) {
+                    `in`.melo.data.soundcloud.SoundCloudStreamResolver.resolve(
+                        trackId = scId,
+                        titleHint = meta.title?.toString().orEmpty(),
+                        artistHint = meta.artist?.toString().orEmpty(),
+                        durationHintMs = meta.extras?.getInt("duration") ?: 0,
+                        preferHq = `in`.melo.data.soundcloud.SoundCloudAccount.isGoPlus,
+                        preferProgressive = true,
+                    )
+                }
+            }.getOrNull()
+            if (resolved is `in`.melo.data.soundcloud.SoundCloudStreamResolution.Direct &&
+                resolved.protocol == `in`.melo.data.soundcloud.SoundCloudStreamProtocol.Progressive
+            ) {
+                val spec = DataSpec.Builder()
+                    .setUri(android.net.Uri.parse(resolved.url))
+                    .setKey(scCacheKey)
+                    .build()
+                val writer = CacheWriter(cacheFactory.createDataSourceForDownloading(), spec, null, null)
+                try { withContext(Dispatchers.IO) { runInterruptible { writer.cache() } } }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { }
+                finally { writer.cancel() }
+            }
         }
     }
 
@@ -229,8 +275,11 @@ internal class PlaybackRecovery(
         retry = scope.launch {
             for ((position, item) in targets) {
                 if (player.currentMediaItemIndex != current || NetworkMonitor.online.value) return@launch
-                if (YouTubeUris.isYouTube(item.localConfiguration?.uri) &&
-                    !withContext(Dispatchers.IO) { AudioCache.isAvailableOffline(app, item.mediaId) }) continue
+                val uri = item.localConfiguration?.uri
+                val remoteTrack = YouTubeUris.isYouTube(uri) ||
+                    `in`.melo.data.soundcloud.SoundCloudUris.parseTrackId(uri) != null ||
+                    `in`.melo.data.addons.AddonUris.parse(uri) != null
+                if (remoteTrack && !withContext(Dispatchers.IO) { AudioCache.isAvailableOffline(app, item.mediaId) }) continue
                 if (player.currentMediaItemIndex != current || player.playerError == null || !player.playWhenReady) return@launch
                 player.seekToDefaultPosition(position)
                 player.prepare()

@@ -36,12 +36,15 @@ enum class AppIcon(
     val markLight: Pair<Color, Color>,
     /** The glow behind Home when nothing is playing. */
     val ambient: Color,
+    /** Optional second glow colour behind Home when nothing is playing (e.g. Spotify green + SoundCloud orange). */
+    val ambientSecondary: Color? = null,
 ) {
     MINT(
-        "LauncherMint", R.drawable.app_icon_preview, R.string.app_icon_mint,
-        markDark = Color(0xFFCBE4D8) to Color(0xFF8FE3BC),
-        markLight = Color(0xFF3F9E7A) to Color(0xFF1C8A5E),
-        ambient = Color(0xFF2FCB8E),
+        "LauncherMint", R.drawable.app_icon_preview_fusion, R.string.app_icon_mint,
+        markDark = Color(0xFF1DB954) to Color(0xFFFF5500),
+        markLight = Color(0xFF1AA34A) to Color(0xFFE64A00),
+        ambient = Color(0xFF1DB954),
+        ambientSecondary = Color(0xFFFF5500),
     ),
     ICE(
         "LauncherIce", R.drawable.app_icon_preview_ice, R.string.app_icon_ice,

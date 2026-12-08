@@ -23,6 +23,7 @@ import `in`.melo.data.NetworkMonitor
 import `in`.melo.data.addons.AddonMatcher
 import `in`.melo.data.addons.AddonResolver
 import `in`.melo.data.addons.AddonUris
+import `in`.melo.data.soundcloud.SoundCloudUris
 
 /**
  * YouTube Music streams (including matched Spotify tracks) and device files, both
@@ -38,8 +39,9 @@ internal class MeloMediaSourceFactory(
 ) : MediaSource.Factory {
     private val app = context.applicationContext
     private val addonStreams = AddonStreamSources(app)
+    private val soundCloudStreams = SoundCloudStreamSources(app)
     private var policy: LoadErrorHandlingPolicy? = null
-    /** Reads downloaded add-on files only: a missing byte is an error, never a request. */
+    /** Reads downloaded add-on and SoundCloud files only: a missing byte is an error, never a request. */
     private val keptAddonFiles by lazy {
         CacheDataSource.Factory().setCache(DownloadCenter.cache(app)).setCacheWriteDataSinkFactory(null)
     }
@@ -48,15 +50,20 @@ internal class MeloMediaSourceFactory(
     override fun setLoadErrorHandlingPolicy(policy: LoadErrorHandlingPolicy): MediaSource.Factory {
         files.setLoadErrorHandlingPolicy(policy); youtube.setLoadErrorHandlingPolicy(policy)
         addonStreams.setLoadErrorHandlingPolicy(policy)
+        soundCloudStreams.setLoadErrorHandlingPolicy(policy)
         this.policy = policy
         return this
     }
-    override fun getSupportedTypes(): IntArray = intArrayOf(C.CONTENT_TYPE_OTHER)
+    override fun getSupportedTypes(): IntArray = intArrayOf(C.CONTENT_TYPE_OTHER, C.CONTENT_TYPE_HLS)
 
     override fun createMediaSource(item: MediaItem): MediaSource {
         keptAddonFile(item)?.let { return it }
+        keptSoundCloudFile(item)?.let { return it }
         val mediaItem = fullCopyIfKept(item)
         val uri = mediaItem.localConfiguration?.uri
+        SoundCloudUris.parseTrackId(uri)?.let { scTrackId ->
+            return SoundCloudMediaSource(mediaItem, scTrackId, soundCloudStreams, youtube)
+        }
         AddonUris.parse(uri)?.let { (addonId, trackId) ->
             return AddonMediaSource(mediaItem, { AddonResolver.streamRow(addonId, trackId) }, addonStreams, fallback = null)
         }
@@ -112,6 +119,38 @@ internal class MeloMediaSourceFactory(
             .setDrmSessionManagerProvider { DrmSessionManager.DRM_UNSUPPORTED }
         policy?.let(factory::setLoadErrorHandlingPolicy)
         return factory.createMediaSource(kept)
+    }
+
+    /** A track downloaded from SoundCloud (or its YouTube fallback), read directly from the device. */
+    private fun keptSoundCloudFile(item: MediaItem): MediaSource? {
+        val uri = item.localConfiguration?.uri ?: return null
+        if (SoundCloudUris.parseTrackId(uri) == null) return null
+        val request = downloadedRequest(item.mediaId) ?: return null
+        if (request.mimeType == androidx.media3.common.MimeTypes.APPLICATION_M3U8) {
+            val kept = item.buildUpon()
+                .setUri(request.uri)
+                .setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+                .setCustomCacheKey(null)
+                .build()
+            val factory = androidx.media3.exoplayer.hls.HlsMediaSource.Factory(keptAddonFiles)
+                .setDrmSessionManagerProvider { DrmSessionManager.DRM_UNSUPPORTED }
+            policy?.let(factory::setLoadErrorHandlingPolicy)
+            return factory.createMediaSource(kept)
+        }
+        val key = request.customCacheKey ?: return null
+        if (DownloadCenter.isSoundCloudFileKey(key)) {
+            val kept = item.buildUpon().setUri(request.uri).setCustomCacheKey(key).build()
+            val factory = ProgressiveMediaSource.Factory(keptAddonFiles)
+                .setDrmSessionManagerProvider { DrmSessionManager.DRM_UNSUPPORTED }
+            policy?.let(factory::setLoadErrorHandlingPolicy)
+            return factory.createMediaSource(kept)
+        }
+        // SoundCloud Go+ track that was downloaded via YouTube Music fallback.
+        if (request.uri.scheme == YouTubeUris.SCHEME) {
+            val kept = item.buildUpon().setUri(request.uri).setCustomCacheKey(key).build()
+            return youtube.createMediaSource(kept)
+        }
+        return null
     }
 
     private fun isDownloaded(trackId: String): Boolean = downloadedRequest(trackId) != null

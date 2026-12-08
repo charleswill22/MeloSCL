@@ -320,7 +320,10 @@ class PlayerViewModel(val model: MeloModel, private val scope: CoroutineScope) {
             kotlinx.coroutines.flow.combine(model.player.state, isCurrentSongFavorite) { playback, liked ->
                 val track = playback.track
                 val canLike = track != null && track.kind == MusicKind.Track &&
-                    (track.isLocalTrack || track.id.startsWith(`in`.melo.data.youtube.YTM_TRACK_PREFIX) || track.id.startsWith("spotify:track:"))
+                    (track.isLocalTrack ||
+                        track.id.startsWith(`in`.melo.data.youtube.YTM_TRACK_PREFIX) ||
+                        track.id.startsWith(`in`.melo.data.soundcloud.SC_TRACK_PREFIX) ||
+                        track.id.startsWith("spotify:track:"))
                 listOf(track?.id, liked, canLike, playback.shuffle)
             }.distinctUntilChanged().collect { (id, liked, canLike, shuffle) ->
                 `in`.melo.widget.WidgetBridge.publishApp(context, id as String?, liked as Boolean, canLike as Boolean, shuffle as Boolean)

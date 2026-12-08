@@ -604,6 +604,7 @@ internal fun playbackErrorMessage(code: Int): String = when (code) {
 }
 private fun Music.isPlayableTrack(): Boolean = kind == MusicKind.Track &&
     (id.startsWith("spotify:track:") || id.startsWith(`in`.melo.data.youtube.YTM_TRACK_PREFIX) ||
+        id.startsWith(`in`.melo.data.soundcloud.SC_TRACK_PREFIX) ||
         `in`.melo.data.addons.AddonUris.isAddonTrack(id) || (isLocalTrack && mediaUri != null))
 
 /** Set on the tracks the user queued ("Add to queue", "Play next"). */
@@ -721,11 +722,17 @@ private fun currentCeiling(context: Context): Long? = `in`.melo.data.AudioQualit
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 private fun mediaItem(track: Music, queued: Boolean, ceiling: Long?, load: String? = null): MediaItem {
-    // YouTube Music tracks and Spotify tracks are both read from YouTube Music; add-on rows and device files play directly.
-    val youtube = YouTubeUris.of(track)?.let { YouTubeUris.withCeiling(it, ceiling) }
+    // YouTube Music tracks and Spotify tracks are both read from YouTube Music; SoundCloud, add-on rows and device files play directly.
+    val soundCloud = `in`.melo.data.soundcloud.SoundCloudUris.of(track)
+    val youtube = if (soundCloud == null) YouTubeUris.of(track)?.let { YouTubeUris.withCeiling(it, ceiling) } else null
     return MediaItem.Builder().setMediaId(track.id)
-        .setUri(youtube ?: `in`.melo.data.addons.AddonUris.uriOf(track.id) ?: track.mediaUri?.let(Uri::parse) ?: Uri.parse(track.id))
-        .apply { if (youtube != null) setCustomCacheKey(YouTubeUris.cacheKey(track.id, ceiling)) }
+        .setUri(soundCloud ?: youtube ?: `in`.melo.data.addons.AddonUris.uriOf(track.id) ?: track.mediaUri?.let(Uri::parse) ?: Uri.parse(track.id))
+        .apply {
+            if (youtube != null) setCustomCacheKey(YouTubeUris.cacheKey(track.id, ceiling))
+            else if (soundCloud != null) `in`.melo.data.soundcloud.SoundCloudUris.parseTrackId(soundCloud)?.let {
+                setCustomCacheKey(`in`.melo.data.soundcloud.SoundCloudUris.cacheKey(it))
+            }
+        }
         .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).setArtist(track.subtitle)
             .setArtworkUri(CarArtworkProvider.playingUri(`in`.melo.data.largestSpotifyImage(track.imageUrl))).setIsPlayable(true).setIsBrowsable(false)
             .setExtras(Bundle().apply {

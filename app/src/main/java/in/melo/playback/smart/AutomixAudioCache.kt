@@ -24,7 +24,14 @@ import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.ContentMetadata
 import `in`.melo.playback.AudioCache
 import `in`.melo.playback.DownloadCenter
+import `in`.melo.playback.SoundCloudAudioCache
 import `in`.melo.playback.YouTubeUris
+import `in`.melo.data.soundcloud.SoundCloudAccount
+import `in`.melo.data.soundcloud.SoundCloudClient
+import `in`.melo.data.soundcloud.SoundCloudStreamProtocol
+import `in`.melo.data.soundcloud.SoundCloudStreamResolution
+import `in`.melo.data.soundcloud.SoundCloudStreamResolver
+import `in`.melo.data.soundcloud.SoundCloudUris
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -49,7 +56,7 @@ class AutomixAudioCache(
         val isComplete: Boolean get() = contentLength > 0 && cachedPrefix >= contentLength
     }
 
-    private fun caches(): List<Cache> = listOf(AudioCache.cache(app), DownloadCenter.cache(app))
+    private fun caches(): List<Cache> = listOf(AudioCache.cache(app), DownloadCenter.cache(app), SoundCloudAudioCache.cache(app))
 
     /** Every copy of [uri]'s track on disk, smallest first. A capped stream is its own copy. */
     fun renditionsOf(uri: Uri): List<Rendition> {
@@ -78,6 +85,35 @@ class AutomixAudioCache(
 
     /** Fetches the start of [uri]'s track into the recent cache, once at a time per track. */
     fun requestAnalysisHead(uri: Uri) {
+        SoundCloudUris.parseTrackId(uri)?.let { scId ->
+            val key = SoundCloudUris.cacheKey(scId)
+            if (!headsInFlight.add(key)) return
+            scope.launch {
+                try {
+                    val resolved = SoundCloudStreamResolver.resolve(
+                        trackId = scId,
+                        preferHq = SoundCloudAccount.isGoPlus,
+                        preferProgressive = true,
+                    )
+                    if (resolved is SoundCloudStreamResolution.Direct &&
+                        resolved.protocol == SoundCloudStreamProtocol.Progressive
+                    ) {
+                        val scSource = CacheDataSource.Factory()
+                            .setCache(SoundCloudAudioCache.cache(app))
+                            .setUpstreamDataSourceFactory(androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(SoundCloudClient.mediaHttp))
+                            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                        val spec = DataSpec.Builder().setUri(Uri.parse(resolved.url)).setKey(key).setLength(HEAD_BYTES).build()
+                        CacheWriter(scSource.createDataSource(), spec, null, null).cache()
+                        renditionKeys.remove(key)
+                    }
+                } catch (error: Throwable) {
+                    Log.d(TAG, "SoundCloud analysis head for $scId failed: ${error.javaClass.simpleName}")
+                } finally {
+                    headsInFlight.remove(key)
+                }
+            }
+            return
+        }
         val trackId = YouTubeUris.trackId(uri) ?: return
         val base = YouTubeUris.cacheKey(trackId)
         if (!headsInFlight.add(trackId)) return
@@ -113,13 +149,16 @@ class AutomixAudioCache(
         return removed
     }
 
-    private fun baseKey(uri: Uri): String? = YouTubeUris.trackId(uri)?.let { YouTubeUris.cacheKey(it) }
+    private fun baseKey(uri: Uri): String? =
+        SoundCloudUris.parseTrackId(uri)?.let { SoundCloudUris.cacheKey(it) }
+            ?: YouTubeUris.trackId(uri)?.let { YouTubeUris.cacheKey(it) }
 
     private fun keysFor(base: String): List<Pair<Cache, String>> {
         val now = SystemClock.elapsedRealtime()
         renditionKeys[base]?.let { (at, keys) -> if (now - at < KEYS_TTL_MS) return keys }
+        val scDownloadKey = if (base.startsWith("sc:")) DownloadCenter.scFileKey("sc:track:${base.removePrefix("sc:")}") else null
         val keys = caches().flatMap { cache ->
-            cache.keys.filter { it == base || it.startsWith("$base-") }.map { cache to it }
+            cache.keys.filter { it == base || it.startsWith("$base-") || (scDownloadKey != null && it == scDownloadKey) }.map { cache to it }
         }
         // An empty answer is never remembered: the next look is the one most likely to change.
         if (keys.isNotEmpty()) renditionKeys[base] = now to keys else renditionKeys.remove(base)

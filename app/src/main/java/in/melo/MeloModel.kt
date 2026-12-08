@@ -112,7 +112,7 @@ import `in`.melo.utils.formatSongCount
  * What a search reads. [All], the default, mixes Spotify (with an account), YouTube Music and device files.
  * [Addons] reads the listener's add-ons only, and only when one is enabled.
  */
-enum class SearchSource { All, Spotify, YouTubeMusic, Local, Addons }
+enum class SearchSource { All, Spotify, YouTubeMusic, SoundCloud, Local, Addons }
 
 data class Discovery(
     val query: String = "",
@@ -122,6 +122,8 @@ data class Discovery(
     val nextPage: String? = null,
     /** YouTube Music's continuation token. */
     val youTubeNext: String? = null,
+    /** SoundCloud's next_href pagination URL. */
+    val soundCloudNext: String? = null,
     val error: String? = null,
     val spotifyEnabled: Boolean = false,
     val source: SearchSource = SearchSource.All,
@@ -133,7 +135,7 @@ data class Discovery(
         !addonsEnabled && source == SearchSource.Addons -> SearchSource.All
         else -> source
     }
-    val hasMore: Boolean get() = nextPage != null || youTubeNext != null
+    val hasMore: Boolean get() = nextPage != null || youTubeNext != null || soundCloudNext != null
 }
 
 data class AccountUi(
@@ -525,6 +527,229 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
         preferences.edit { putStringSet(KEY_YOUTUBE_EDITABLE, next) }
     }
 
+    // SoundCloud account & library ---------------------------------------------------------------
+
+    val soundCloudAccount = `in`.melo.data.soundcloud.SoundCloudAccount.info
+    val soundCloudAccounts = `in`.melo.data.soundcloud.SoundCloudAccount.accounts
+    val soundCloudActiveAccount = `in`.melo.data.soundcloud.SoundCloudAccount.activeId
+    private val mutableSoundCloudPlaylists = MutableStateFlow(decodePins(preferences.getString(KEY_SOUNDCLOUD_PLAYLISTS, null)))
+    val soundCloudPlaylists = mutableSoundCloudPlaylists.asStateFlow()
+    private val mutableSoundCloudLikes = MutableStateFlow(decodePins(preferences.getString(KEY_SOUNDCLOUD_LIKES, null)))
+    val soundCloudLikes = mutableSoundCloudLikes.asStateFlow()
+    private val mutableSoundCloudLoading = MutableStateFlow(false)
+    val soundCloudLoading = mutableSoundCloudLoading.asStateFlow()
+    private var soundCloudJob: Job? = null
+
+    /** Virtual pinned playlist item representing the signed-in SoundCloud account's liked tracks. */
+    fun soundCloudLikesItem(): Music? {
+        val account = soundCloudAccount.value ?: return null
+        val likes = mutableSoundCloudLikes.value
+        val subtitle = if (likes.isNotEmpty()) "${account.username} · ${likes.size}" else account.username
+        return Music(
+            id = `in`.melo.data.soundcloud.SC_LIKES_ID,
+            title = app.getString(`in`.melo.R.string.soundcloud_likes_playlist),
+            subtitle = subtitle,
+            kind = MusicKind.Playlist,
+            imageUrl = likes.firstOrNull()?.imageUrl ?: account.avatarUrl,
+            ownerUsername = account.username,
+        )
+    }
+
+    suspend fun connectSoundCloud(rawToken: String): `in`.melo.data.soundcloud.SoundCloudAccountInfo {
+        val info = withContext(Dispatchers.IO) { `in`.melo.data.soundcloud.SoundCloudAccount.connectToken(rawToken) }
+        runCatching { android.webkit.CookieManager.getInstance().apply { removeAllCookies(null); flush() } }
+        refreshSoundCloudLibrary()
+        return info
+    }
+
+    fun switchSoundCloud(id: String) {
+        if (id == `in`.melo.data.soundcloud.SoundCloudAccount.activeId.value) { refreshSoundCloudLibrary(); return }
+        soundCloudJob?.cancel()
+        forgetSoundCloudLibrary()
+        if (!`in`.melo.data.soundcloud.SoundCloudAccount.switchTo(id)) return
+        refreshSoundCloudLibrary()
+    }
+
+    fun forgetSoundCloud(id: String) {
+        if (id == `in`.melo.data.soundcloud.SoundCloudAccount.activeId.value) disconnectSoundCloud()
+        else `in`.melo.data.soundcloud.SoundCloudAccount.forget(id)
+    }
+
+    fun disconnectSoundCloud() {
+        soundCloudJob?.cancel()
+        `in`.melo.data.soundcloud.SoundCloudAccount.clear()
+        runCatching { android.webkit.CookieManager.getInstance().apply { removeAllCookies(null); flush() } }
+        forgetSoundCloudLibrary()
+        if (`in`.melo.data.soundcloud.SoundCloudAccount.signedIn) refreshSoundCloudLibrary()
+    }
+
+    private fun forgetSoundCloudLibrary() {
+        val ids = mutableSoundCloudPlaylists.value.map(Music::id).toSet() + `in`.melo.data.soundcloud.SC_LIKES_ID
+        ids.forEach { detailJobs.remove(it)?.cancel() }
+        mutableSoundCloudPlaylists.value = emptyList()
+        mutableSoundCloudLikes.value = emptyList()
+        preferences.edit { remove(KEY_SOUNDCLOUD_PLAYLISTS); remove(KEY_SOUNDCLOUD_LIKES) }
+        mutableDetails.update { it - ids }
+    }
+
+    private fun soundCloudAccountLost(failure: `in`.melo.data.soundcloud.SoundCloudAuthRequired) {
+        disconnectSoundCloud()
+        mutableMessage.value = app.getString(`in`.melo.R.string.soundcloud_session_closed)
+        `in`.melo.data.diagnostics.DiagnosticLog.record("soundcloud-account", "signed out: ${failure.message}")
+    }
+
+    fun refreshSoundCloudLibrary() {
+        val account = `in`.melo.data.soundcloud.SoundCloudAccount.info.value ?: return
+        if (!online.value || soundCloudJob?.isActive == true) return
+        soundCloudJob = viewModelScope.launch {
+            mutableSoundCloudLoading.value = true
+            try {
+                val playlists = withContext(Dispatchers.IO) { `in`.melo.data.soundcloud.SoundCloudLibrary.fetchAccountPlaylists(account.id) }
+                val likes = withContext(Dispatchers.IO) { `in`.melo.data.soundcloud.SoundCloudLibrary.fetchAllLikes(account.id, maxPages = 6) }
+                playlists.forEach { ui.register(it) }
+                likes.forEach { ui.register(it) }
+                mutableSoundCloudPlaylists.value = playlists
+                mutableSoundCloudLikes.value = likes
+                savedIds.update { it + likes.map(Music::id) }
+                preferences.edit {
+                    putString(KEY_SOUNDCLOUD_PLAYLISTS, encodePins(playlists))
+                    putString(KEY_SOUNDCLOUD_LIKES, encodePins(likes))
+                }
+                soundCloudLikesItem()?.let { likesItem ->
+                    ui.register(likesItem)
+                    mutableDetails.update {
+                        it + (likesItem.id to DetailUi(CatalogDetail(likesItem, likes, total = likes.size)))
+                    }
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (auth: `in`.melo.data.soundcloud.SoundCloudAuthRequired) { soundCloudAccountLost(auth) }
+            catch (failure: Exception) {
+                `in`.melo.data.diagnostics.DiagnosticLog.record("soundcloud-library", "${failure.javaClass.simpleName} \"${failure.message}\"")
+            } finally { mutableSoundCloudLoading.value = false }
+        }
+    }
+
+    private fun loadSoundCloudLikes(item: Music, refresh: Boolean) {
+        val cached = mutableSoundCloudLikes.value
+        val existing = mutableDetails.value[item.id]
+        if (!refresh && cached.isNotEmpty()) {
+            mutableDetails.update { it + (item.id to DetailUi(CatalogDetail(item, cached, total = cached.size))) }
+            return
+        }
+        val userId = `in`.melo.data.soundcloud.SoundCloudAccount.info.value?.id ?: return
+        detailJobs[item.id]?.cancel()
+        detailJobs[item.id] = viewModelScope.launch {
+            mutableDetails.update { it + (item.id to (existing ?: DetailUi(CatalogDetail(item, cached))).copy(loading = true, error = null)) }
+            try {
+                val likes = withContext(Dispatchers.IO) { `in`.melo.data.soundcloud.SoundCloudLibrary.fetchAllLikes(userId, maxPages = 10) }
+                likes.forEach(ui::register)
+                mutableSoundCloudLikes.value = likes
+                preferences.edit { putString(KEY_SOUNDCLOUD_LIKES, encodePins(likes)) }
+                val updatedItem = soundCloudLikesItem() ?: item
+                mutableDetails.update { it + (item.id to DetailUi(CatalogDetail(updatedItem, likes, total = likes.size))) }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (auth: `in`.melo.data.soundcloud.SoundCloudAuthRequired) { soundCloudAccountLost(auth) }
+            catch (failure: Exception) {
+                mutableDetails.update { it + (item.id to DetailUi(CatalogDetail(item, cached), error = failure.message)) }
+            }
+        }
+    }
+
+    private fun loadSoundCloudPlaylist(item: Music, refresh: Boolean) {
+        val playlistId = item.id.removePrefix(`in`.melo.data.soundcloud.SC_PLAYLIST_PREFIX).toLongOrNull() ?: return
+        val existing = mutableDetails.value[item.id]
+        if (!refresh && existing?.content != null && existing.content.tracks.isNotEmpty()) return
+        detailJobs[item.id]?.cancel()
+        detailJobs[item.id] = viewModelScope.launch {
+            mutableDetails.update { it + (item.id to (existing ?: DetailUi()).copy(loading = true, error = null)) }
+            try {
+                val (playlist, tracks) = withContext(Dispatchers.IO) { `in`.melo.data.soundcloud.SoundCloudLibrary.fetchPlaylist(playlistId) }
+                tracks.forEach(ui::register)
+                ui.register(playlist)
+                mutableDetails.update { it + (item.id to DetailUi(CatalogDetail(playlist, tracks, total = tracks.size))) }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (auth: `in`.melo.data.soundcloud.SoundCloudAuthRequired) { soundCloudAccountLost(auth) }
+            catch (failure: Exception) {
+                mutableDetails.update { it + (item.id to (existing ?: DetailUi()).copy(loading = false, error = failure.message)) }
+            }
+        }
+    }
+
+    private fun loadSoundCloudUser(item: Music, refresh: Boolean) {
+        val userId = item.id.removePrefix(`in`.melo.data.soundcloud.SC_USER_PREFIX).toLongOrNull() ?: return
+        val existing = mutableDetails.value[item.id]
+        if (!refresh && existing?.content != null && existing.content.tracks.isNotEmpty()) return
+        detailJobs[item.id]?.cancel()
+        detailJobs[item.id] = viewModelScope.launch {
+            mutableDetails.update { it + (item.id to (existing ?: DetailUi()).copy(loading = true, error = null)) }
+            try {
+                val profile = withContext(Dispatchers.IO) { `in`.melo.data.soundcloud.SoundCloudCatalog.fetchUserProfile(userId) }
+                val topTracks = withContext(Dispatchers.IO) {
+                    `in`.melo.data.soundcloud.SoundCloudCatalog.fetchUserTopTracks(userId)
+                        .ifEmpty { `in`.melo.data.soundcloud.SoundCloudCatalog.fetchUserTracks(userId).tracks }
+                }
+                val playlists = withContext(Dispatchers.IO) { `in`.melo.data.soundcloud.SoundCloudCatalog.fetchUserPlaylists(userId) }
+                val artistMusic = profile.asMusic()
+                (topTracks + playlists).forEach(ui::register)
+                ui.register(artistMusic)
+                mutableDetails.update {
+                    it + (item.id to DetailUi(CatalogDetail(artistMusic, topTracks, related = playlists, total = topTracks.size)))
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                mutableDetails.update { it + (item.id to (existing ?: DetailUi()).copy(loading = false, error = failure.message)) }
+            }
+        }
+    }
+
+    fun toggleSoundCloudLike(track: Music) {
+        val trackId = track.id.removePrefix(`in`.melo.data.soundcloud.SC_TRACK_PREFIX).toLongOrNull() ?: return
+        if (!`in`.melo.data.soundcloud.SoundCloudAccount.signedIn) {
+            mutableMessage.value = app.getString(`in`.melo.R.string.soundcloud_connect_subtitle)
+            return
+        }
+        val previousLikes = mutableSoundCloudLikes.value
+        val currentlyLiked = previousLikes.any { it.id == track.id }
+        val nextLiked = !currentlyLiked
+        val updatedLikes = if (nextLiked) (listOf(track) + previousLikes.filterNot { it.id == track.id })
+            else previousLikes.filterNot { it.id == track.id }
+
+        // Optimistically update likes list, heart icon state, cached prefs, and SoundCloud Likes playlist detail.
+        mutableSoundCloudLikes.value = updatedLikes
+        savedIds.update { if (nextLiked) it + track.id else it - track.id }
+        preferences.edit { putString(KEY_SOUNDCLOUD_LIKES, encodePins(updatedLikes)) }
+        soundCloudLikesItem()?.let { likesItem ->
+            ui.register(likesItem)
+            mutableDetails.update {
+                it + (likesItem.id to DetailUi(CatalogDetail(likesItem, updatedLikes, total = updatedLikes.size)))
+            }
+        }
+
+        if (!online.value) return
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { `in`.melo.data.soundcloud.SoundCloudLibrary.setTrackLiked(trackId, nextLiked) }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (auth: `in`.melo.data.soundcloud.SoundCloudAuthRequired) {
+                mutableSoundCloudLikes.value = previousLikes
+                savedIds.update { if (currentlyLiked) it + track.id else it - track.id }
+                soundCloudAccountLost(auth)
+            } catch (failure: Exception) {
+                // Roll back optimistic state if SoundCloud rejected the like mutation.
+                mutableSoundCloudLikes.value = previousLikes
+                savedIds.update { if (currentlyLiked) it + track.id else it - track.id }
+                preferences.edit { putString(KEY_SOUNDCLOUD_LIKES, encodePins(previousLikes)) }
+                soundCloudLikesItem()?.let { likesItem ->
+                    mutableDetails.update {
+                        it + (likesItem.id to DetailUi(CatalogDetail(likesItem, previousLikes, total = previousLikes.size)))
+                    }
+                }
+                `in`.melo.data.diagnostics.DiagnosticLog.record("soundcloud-library", "like ${failure.javaClass.simpleName} \"${failure.message}\"")
+                mutableMessage.value = failure.message ?: app.getString(`in`.melo.R.string.soundcloud_signin_failed)
+            }
+        }
+    }
+
     /** Whether the signed-in account can change this YouTube Music playlist. */
     fun youTubePlaylistOwned(item: Music): Boolean {
         if (!item.id.startsWith(YTM_PLAYLIST_PREFIX) || youTubeAccount.value == null) return false
@@ -822,12 +1047,17 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
 
     init {
         `in`.melo.playback.AutoBridge.tracksOf = { item -> tracksOf(item) }
-        `in`.melo.playback.AutoBridge.isFavorite = { id -> id in savedIds.value || youTubeLikes.value.any { it.id == id } }
+        `in`.melo.playback.AutoBridge.isFavorite = { id ->
+            id in savedIds.value || youTubeLikes.value.any { it.id == id } || mutableSoundCloudLikes.value.any { it.id == id }
+        }
         `in`.melo.playback.AutoBridge.toggleFavorite = { item -> toggleFavorite(item) }
         `in`.melo.playback.AutoBridge.shuffle = { player.shuffle() }
         `in`.melo.playback.AutoBridge.startRadio = { startRadioHere() }
+        if (mutableSoundCloudLikes.value.isNotEmpty()) {
+            savedIds.update { it + mutableSoundCloudLikes.value.map(Music::id) }
+        }
         viewModelScope.launch {
-            kotlinx.coroutines.flow.combine(savedIds, youTubeLikes, player.state.map { it.shuffle }.distinctUntilChanged()) { _, _, _ -> }
+            kotlinx.coroutines.flow.combine(savedIds, youTubeLikes, mutableSoundCloudLikes, player.state.map { it.shuffle }.distinctUntilChanged()) { _, _, _, _ -> }
                 .collect { `in`.melo.playback.AutoBridge.changed() }
         }
         viewModelScope.launch {
@@ -849,7 +1079,13 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
         }
         refreshLocalTracks()
         refreshYouTubeLibrary()
+        refreshSoundCloudLibrary()
         loadPodcastFeed()
+        viewModelScope.launch {
+            `in`.melo.data.soundcloud.SoundCloudPlaybackNotice.events.collect { title ->
+                mutableMessage.value = app.getString(`in`.melo.R.string.soundcloud_go_plus_unavailable, title)
+            }
+        }
         viewModelScope.launch {
             // One history entry each time a queue position starts playing.
             var counted: String? = null
@@ -874,7 +1110,10 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
             online.collect { now ->
                 if (now) considerRadioAutoRefill(player.state.value)
                 if (now) loadPodcastFeed()
-                if (now && !wasOnline) refreshYouTubeLibrary()
+                if (now && !wasOnline) {
+                    refreshYouTubeLibrary()
+                    refreshSoundCloudLibrary()
+                }
                 if (now && !wasOnline && collections != null) {
                     refreshSpotifyAccountProfile()
                     sendPendingFavorites()
@@ -905,6 +1144,11 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun toggleFavorite(item: Music) {
+        // SoundCloud likes sync directly with the signed-in SoundCloud account.
+        if (item.kind == MusicKind.Track && item.id.startsWith(`in`.melo.data.soundcloud.SC_TRACK_PREFIX)) {
+            toggleSoundCloudLike(item)
+            return
+        }
         // YouTube Music likes and files on the device are kept on the device.
         if (item.kind == MusicKind.Track && (item.isYouTubeTrack || item.isLocalTrack)) { toggleYouTubeLike(item); return }
         if (item.isLocalTrack || item.isLocalPlaylist || item.source != `in`.melo.data.MusicSource.Spotify || item.id.startsWith("ytm:")) return
@@ -1152,7 +1396,8 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
         }
         val warning = visible.warning.takeIf { online.value && visible.playlists.isEmpty() }
         mutableLibrary.value = LibraryUi(visible, loading, warning)
-        savedIds.value = (visible.savedTrackUris + (visible.albums + visible.artists + visible.playlists).map(Music::id)).toSet()
+        savedIds.value = (visible.savedTrackUris + (visible.albums + visible.artists + visible.playlists).map(Music::id) +
+            mutableSoundCloudLikes.value.map(Music::id)).toSet()
         val liked = mutableDetails.value[LIKED_SONGS]?.content
         if (liked != null) mutableDetails.update { it + (LIKED_SONGS to DetailUi(liked.copy(
             tracks = visible.savedTracks,
@@ -1179,6 +1424,9 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
             }
         }
         if (item.isLocalPlaylist) { installLocalPlaylist(item.id); return }
+        if (item.id == `in`.melo.data.soundcloud.SC_LIKES_ID) { loadSoundCloudLikes(item, refresh || more); return }
+        if (item.id.startsWith(`in`.melo.data.soundcloud.SC_PLAYLIST_PREFIX)) { loadSoundCloudPlaylist(item, refresh || more); return }
+        if (item.id.startsWith(`in`.melo.data.soundcloud.SC_USER_PREFIX)) { loadSoundCloudUser(item, refresh); return }
         if (item.id.startsWith(YTM_PLAYLIST_PREFIX)) { loadYouTubePlaylist(item, refresh || more); return }
         if (item.id.startsWith(`in`.melo.data.youtube.YTM_ALBUM_PREFIX) || item.id.startsWith(`in`.melo.data.youtube.YTM_ARTIST_PREFIX)) {
             loadYouTubePage(item, refresh); return
@@ -2080,6 +2328,12 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
 
     /** The tracks that follow [seed] when nothing else was chosen: its radio, without the seed itself. */
     private suspend fun upNext(seed: Music): List<Music> {
+        if (seed.source == `in`.melo.data.MusicSource.SoundCloud) {
+            val scId = seed.id.removePrefix(`in`.melo.data.soundcloud.SC_TRACK_PREFIX).toLongOrNull() ?: return emptyList()
+            return withContext(Dispatchers.IO) {
+                runCatching { `in`.melo.data.soundcloud.SoundCloudCatalog.fetchRelatedTracks(scId, limit = 25) }.getOrDefault(emptyList())
+            }.filterNot { it.id == seed.id }
+        }
         if (seed.source == `in`.melo.data.MusicSource.YouTubeMusic ||
             (seed.source == `in`.melo.data.MusicSource.Spotify && catalog == null)) {
             val videoId = seed.youTubeVideoId ?: withContext(Dispatchers.IO) {
@@ -2373,6 +2627,30 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
             mutableLibrary.value.content?.savedTracks.orEmpty()
         }
         item.isLocalPlaylist -> withLocalFiles(localPlaylistStore.get(item.id)?.tracks.orEmpty())
+        item.id == `in`.melo.data.soundcloud.SC_LIKES_ID -> {
+            mutableSoundCloudLikes.value.ifEmpty {
+                val uid = `in`.melo.data.soundcloud.SoundCloudAccount.info.value?.id ?: return emptyList()
+                withContext(Dispatchers.IO) {
+                    runCatching { `in`.melo.data.soundcloud.SoundCloudLibrary.fetchAllLikes(uid, maxPages = 10) }.getOrDefault(emptyList())
+                }
+            }
+        }
+        item.id.startsWith(`in`.melo.data.soundcloud.SC_PLAYLIST_PREFIX) -> {
+            mutableDetails.value[item.id]?.content?.tracks?.takeIf { it.isNotEmpty() } ?: run {
+                val pid = item.id.removePrefix(`in`.melo.data.soundcloud.SC_PLAYLIST_PREFIX).toLongOrNull() ?: return emptyList()
+                withContext(Dispatchers.IO) {
+                    runCatching { `in`.melo.data.soundcloud.SoundCloudLibrary.fetchPlaylist(pid).second }.getOrDefault(emptyList())
+                }
+            }
+        }
+        item.id.startsWith(`in`.melo.data.soundcloud.SC_USER_PREFIX) -> {
+            mutableDetails.value[item.id]?.content?.tracks?.takeIf { it.isNotEmpty() } ?: run {
+                val uid = item.id.removePrefix(`in`.melo.data.soundcloud.SC_USER_PREFIX).toLongOrNull() ?: return emptyList()
+                withContext(Dispatchers.IO) {
+                    runCatching { `in`.melo.data.soundcloud.SoundCloudCatalog.fetchUserTopTracks(uid) }.getOrDefault(emptyList())
+                }
+            }
+        }
         item.id.startsWith(YTM_PLAYLIST_PREFIX) -> youTubeTracks(item)
         item.isLocalTrack || item.kind == MusicKind.Track -> withLocalFiles(listOf(item))
         else -> {
@@ -2442,13 +2720,41 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
         // What is on screen stays until the first source answers for the new text: no blank list while typing.
         mutableDiscovery.update {
             it.copy(query = query, results = if (trimmed.length < 2) emptyList() else it.results,
-                nextPage = null, youTubeNext = null, error = null, loading = trimmed.length >= 2)
+                nextPage = null, youTubeNext = null, soundCloudNext = null, error = null, loading = trimmed.length >= 2)
         }
         if (trimmed.length < 2) return
         if (discovery.value.activeSource == SearchSource.Local) { showDeviceResults(trimmed); return }
         if (!online.value) { showLocalResults(trimmed, null); return }
+        if (`in`.melo.data.soundcloud.SoundCloudUris.isSoundCloudUrl(trimmed)) { resolveSoundCloudUrlSearch(trimmed); return }
         if (discovery.value.activeSource == SearchSource.Addons) { loadAddonResults(trimmed, debounce); return }
         loadResults(trimmed, debounce)
+    }
+
+    private fun resolveSoundCloudUrlSearch(url: String) {
+        searchJob = viewModelScope.launch {
+            try {
+                val resolved = withContext(Dispatchers.IO) { `in`.melo.data.soundcloud.SoundCloudCatalog.resolveUrl(url) }
+                val items = when (resolved) {
+                    is `in`.melo.data.soundcloud.ResolvedSoundCloud.Track -> listOf(resolved.music)
+                    is `in`.melo.data.soundcloud.ResolvedSoundCloud.Playlist -> {
+                        mutableDetails.update {
+                            it + (resolved.music.id to DetailUi(CatalogDetail(resolved.music, resolved.tracks, total = resolved.tracks.size)))
+                        }
+                        listOf(resolved.music) + resolved.tracks
+                    }
+                    is `in`.melo.data.soundcloud.ResolvedSoundCloud.User -> listOf(resolved.profile.asMusic())
+                    null -> emptyList()
+                }
+                items.forEach(ui::register)
+                mutableDiscovery.update {
+                    it.copy(loading = false, results = items,
+                        error = if (items.isEmpty()) app.getString(`in`.melo.R.string.soundcloud_search_failed) else null)
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                mutableDiscovery.update { it.copy(loading = false, error = app.getString(`in`.melo.R.string.soundcloud_search_failed)) }
+            }
+        }
     }
 
     /** Rows from every enabled add-on, played straight from the add-on that listed them. */
@@ -2510,21 +2816,30 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
             val started = android.os.SystemClock.elapsedRealtime()
             val spotify = remote.takeIf { choice == SearchSource.All || choice == SearchSource.Spotify }
             val withYouTube = choice == SearchSource.All || choice == SearchSource.YouTubeMusic
+            val withSoundCloud = choice == SearchSource.All || choice == SearchSource.SoundCloud
             val locale = app.resources.configuration.locales.get(0) ?: Locale.getDefault()
             var spotifyItems: List<Music>? = null
             var youTubeMixed: List<Music>? = null
             var youTubeSongs: List<Music>? = null
+            var soundCloudTracks: List<Music>? = null
+            var soundCloudExtras: List<Music>? = null
             val device = if (choice == SearchSource.All) matchingDeviceFiles(query) else emptyList()
             val failures = ArrayList<Throwable>()
-            var pending = (if (spotify != null) 1 else 0) + (if (withYouTube) 2 else 0)
+            var pending = (if (spotify != null) 1 else 0) + (if (withYouTube) 2 else 0) + (if (withSoundCloud) (if (choice == SearchSource.SoundCloud) 2 else 1) else 0)
             fun publish() {
                 val youTube = (youTubeMixed.orEmpty() + youTubeSongs.orEmpty()).distinctBy(Music::id)
-                val results = (if (choice == SearchSource.Spotify) spotifyItems.orEmpty()
-                    else `in`.melo.data.SearchRanking.merge(query, listOfNotNull(
+                val soundCloud = (soundCloudTracks.orEmpty() + soundCloudExtras.orEmpty()).distinctBy(Music::id)
+                soundCloud.forEach(ui::register)
+                val results = when (choice) {
+                    SearchSource.Spotify -> spotifyItems.orEmpty()
+                    SearchSource.SoundCloud -> soundCloud
+                    else -> `in`.melo.data.SearchRanking.merge(query, listOfNotNull(
                         spotifyItems?.let { `in`.melo.data.SearchRanking.Source(it, 1.0) },
                         `in`.melo.data.SearchRanking.Source(youTube, if (spotify != null) 0.97 else 1.0),
+                        soundCloud.takeIf { it.isNotEmpty() }?.let { `in`.melo.data.SearchRanking.Source(it, 0.96) },
                         `in`.melo.data.SearchRanking.Source(device, 1.02, deduplicated = false),
-                    ))).filterNot { it.isPodcastSearchContainer() }
+                    ))
+                }.filterNot { it.isPodcastSearchContainer() }
                 val finished = pending == 0
                 if (finished && results.isEmpty() && failures.isNotEmpty()) { showLocalResults(query, readableSearchFailure(failures.first())); return }
                 if (!finished && results.isEmpty()) return
@@ -2550,6 +2865,21 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
                     mutableDiscovery.update { it.copy(youTubeNext = page.next) }
                 }
             }
+            if (withSoundCloud) {
+                source("soundcloud-tracks", { withContext(Dispatchers.IO) { `in`.melo.data.soundcloud.SoundCloudCatalog.searchTracks(query) } }) { page ->
+                    soundCloudTracks = page.tracks
+                    mutableDiscovery.update { it.copy(soundCloudNext = page.nextHref) }
+                }
+                if (choice == SearchSource.SoundCloud) {
+                    source("soundcloud-extras", {
+                        withContext(Dispatchers.IO) {
+                            val playlists = runCatching { `in`.melo.data.soundcloud.SoundCloudCatalog.searchPlaylists(query, limit = 10).playlists }.getOrDefault(emptyList())
+                            val users = runCatching { `in`.melo.data.soundcloud.SoundCloudCatalog.searchUsers(query, limit = 8).users.map { it.asMusic() } }.getOrDefault(emptyList())
+                            playlists + users
+                        }
+                    }) { soundCloudExtras = it }
+                }
+            }
         }
     }
 
@@ -2567,22 +2897,28 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
         val query = state.query.trim()
         val spotifyToken = state.nextPage
         val youTubeToken = state.youTubeNext
+        val soundCloudToken = state.soundCloudNext
         mutableDiscovery.update { it.copy(loading = true, error = null) }
         searchJob = viewModelScope.launch {
             val locale = app.resources.configuration.locales.get(0) ?: Locale.getDefault()
             val spotify = async { spotifyToken?.let { token -> remote?.let { source -> runCatching { source.search(query, locale, token) } } } }
             val youTube = async(Dispatchers.IO) { youTubeToken?.let { token -> runCatching { `in`.melo.data.youtube.YouTubeMusic.searchMore(token) } } }
+            val soundCloud = async(Dispatchers.IO) { soundCloudToken?.let { token -> runCatching { `in`.melo.data.soundcloud.SoundCloudCatalog.searchTracks(query, nextHref = token) } } }
             val spotifyPage = spotify.await()
             val youTubePage = youTube.await()
+            val soundCloudPage = soundCloud.await()
+            soundCloudPage?.getOrNull()?.tracks?.forEach(ui::register)
             val added = `in`.melo.data.SearchRanking.merge(query, listOfNotNull(
                 spotifyPage?.getOrNull()?.items?.let { `in`.melo.data.SearchRanking.Source(it) },
                 youTubePage?.getOrNull()?.tracks?.let { `in`.melo.data.SearchRanking.Source(it, 0.97) },
+                soundCloudPage?.getOrNull()?.tracks?.let { `in`.melo.data.SearchRanking.Source(it, 0.96) },
             )).filterNot { it.isPodcastSearchContainer() }
-            val failed = listOfNotNull(spotifyPage?.exceptionOrNull(), youTubePage?.exceptionOrNull()).firstOrNull()
+            val failed = listOfNotNull(spotifyPage?.exceptionOrNull(), youTubePage?.exceptionOrNull(), soundCloudPage?.exceptionOrNull()).firstOrNull()
             mutableDiscovery.update {
                 it.copy(loading = false, results = (it.results + added).distinctBy(Music::id),
                     nextPage = spotifyPage?.getOrNull()?.nextToken?.takeUnless { next -> next == spotifyToken },
                     youTubeNext = youTubePage?.getOrNull()?.next?.takeUnless { next -> next == youTubeToken },
+                    soundCloudNext = soundCloudPage?.getOrNull()?.nextHref?.takeUnless { next -> next == soundCloudToken },
                     error = failed?.takeIf { _ -> added.isEmpty() }?.let(::readableSearchFailure))
             }
         }
@@ -3072,6 +3408,8 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
         private const val KEY_HOME_FEED = "home_feed"
         private const val KEY_PENDING_UNLIKES = "pending_unlikes"
         private const val KEY_YOUTUBE_PLAYLISTS = "youtube_playlists"
+    private const val KEY_SOUNDCLOUD_PLAYLISTS = "soundcloud_playlists"
+    private const val KEY_SOUNDCLOUD_LIKES = "soundcloud_likes"
         private const val KEY_YOUTUBE_EDITABLE = "youtube_editable"
         private const val FAVORITE_LAG_MS = 2 * 60 * 1000L
         private const val LIBRARY_TTL_MS = 10 * 60 * 1000L

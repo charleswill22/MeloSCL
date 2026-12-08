@@ -21,11 +21,13 @@ import android.util.AtomicFile
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.hls.offline.HlsDownloader
 import androidx.media3.exoplayer.offline.*
 import `in`.melo.MainActivity
 import `in`.melo.R
@@ -35,6 +37,16 @@ import `in`.melo.data.addons.AddonMatcher
 import `in`.melo.data.addons.AddonResolver
 import `in`.melo.data.addons.AddonUris
 import `in`.melo.data.addons.ResolvedStream
+import `in`.melo.data.soundcloud.SC_TRACK_PREFIX
+import `in`.melo.data.soundcloud.SoundCloudAccount
+import `in`.melo.data.soundcloud.SoundCloudClient
+import `in`.melo.data.soundcloud.SoundCloudGoPlusException
+import `in`.melo.data.soundcloud.SoundCloudPlaybackNotice
+import `in`.melo.data.soundcloud.SoundCloudStreamProtocol
+import `in`.melo.data.soundcloud.SoundCloudStreamResolution
+import `in`.melo.data.soundcloud.SoundCloudStreamResolver
+import `in`.melo.data.soundcloud.isSoundCloudTrack
+import `in`.melo.data.soundcloud.soundCloudTrackId
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.io.File
@@ -95,9 +107,32 @@ object DownloadCenter {
         // An add-on's file is fetched from its host as it is, under a key of its own.
         val addonWriter = CacheDataSource.Factory().setCache(cache(application))
             .setUpstreamDataSourceFactory(OkHttpDataSource.Factory(AddonClient.client))
+        // SoundCloud streams (progressive MP3 and HLS/AES-128) use Media3's official downloaders.
+        val soundCloudWriter = CacheDataSource.Factory().setCache(cache(application))
+            .setUpstreamDataSourceFactory(OkHttpDataSource.Factory(SoundCloudClient.mediaHttp))
         val downloaders = DownloaderFactory { request ->
-            val writer = if (isAddonFileKey(request.customCacheKey)) addonWriter else youtubeWriter
-            ProgressiveDownloader(MediaItem.Builder().setUri(request.uri).setCustomCacheKey(request.customCacheKey).build(), writer, executor)
+            when {
+                request.mimeType == MimeTypes.APPLICATION_M3U8 -> HlsDownloader(
+                    MediaItem.Builder().setUri(request.uri).setMimeType(MimeTypes.APPLICATION_M3U8).build(),
+                    soundCloudWriter,
+                    executor,
+                )
+                isSoundCloudFileKey(request.customCacheKey) -> ProgressiveDownloader(
+                    MediaItem.Builder().setUri(request.uri).setCustomCacheKey(request.customCacheKey).build(),
+                    soundCloudWriter,
+                    executor,
+                )
+                isAddonFileKey(request.customCacheKey) -> ProgressiveDownloader(
+                    MediaItem.Builder().setUri(request.uri).setCustomCacheKey(request.customCacheKey).build(),
+                    addonWriter,
+                    executor,
+                )
+                else -> ProgressiveDownloader(
+                    MediaItem.Builder().setUri(request.uri).setCustomCacheKey(request.customCacheKey).build(),
+                    youtubeWriter,
+                    executor,
+                )
+            }
         }
         DownloadManager(application, DefaultDownloadIndex(AudioCache.database(application)), downloaders).also { created ->
             manager = created
@@ -115,7 +150,10 @@ object DownloadCenter {
                         val request = cursor.download.request
                         // Spotify HLS files from the native-engine builds can no longer play:
                         // drop them, and their collections queue them again from YouTube Music.
-                        val known = request.uri.scheme == YouTubeUris.SCHEME || isAddonFileKey(request.customCacheKey)
+                        val known = request.uri.scheme == YouTubeUris.SCHEME ||
+                            isAddonFileKey(request.customCacheKey) ||
+                            isSoundCloudFileKey(request.customCacheKey) ||
+                            request.id.startsWith(SC_TRACK_PREFIX)
                         if (request.id !in kept || !known) orphaned.add(request.id)
                     } }
                     orphaned.forEach(downloadManager::removeDownload)
@@ -164,7 +202,7 @@ object DownloadCenter {
             written?.let(live::add)
             indexed?.let(live::add)
         } }
-        store.keys.filter { (AudioCache.isAudioKey(it) || isAddonFileKey(it)) && it !in live }.forEach(store::removeResource)
+        store.keys.filter { (AudioCache.isAudioKey(it) || isAddonFileKey(it) || isSoundCloudFileKey(it)) && it !in live }.forEach(store::removeResource)
         mutableBytes.value = store.cacheSpace
     }
 
@@ -255,16 +293,58 @@ object DownloadCenter {
             // allows downloads and holds the recording supplies the file instead.
             val settings = `in`.melo.data.preferences.SettingsStore.get(context).settings.value
             val quality = `in`.melo.data.AudioQuality.currentDownload(context, settings)
-            val addonFile = addonFileFor(context, track, quality == `in`.melo.data.AudioQuality.LOSSLESS && settings.directSourceStream)
-            val request = if (addonFile != null) {
-                DownloadRequest.Builder(track.id, android.net.Uri.parse(addonFile.stream.url))
-                    .setCustomCacheKey(addonFileKey(addonFile.addonId, track.id))
-                    .setData(encodePins(listOf(track)).toByteArray()).build()
+            val request = if (track.isSoundCloudTrack) {
+                val scId = checkNotNull(track.soundCloudTrackId)
+                val preferHq = SoundCloudAccount.isGoPlus
+                when (
+                    val resolved = withContext(Dispatchers.IO) {
+                        SoundCloudStreamResolver.resolve(
+                            trackId = scId,
+                            titleHint = track.title,
+                            artistHint = track.subtitle,
+                            durationHintMs = track.durationMs,
+                            preferHq = preferHq,
+                            preferProgressive = true,
+                        )
+                    }
+                ) {
+                    is SoundCloudStreamResolution.Direct -> {
+                        val isHls = resolved.protocol == SoundCloudStreamProtocol.Hls ||
+                            resolved.protocol == SoundCloudStreamProtocol.EncryptedHls ||
+                            resolved.url.lowercase().contains(".m3u8")
+                        val builder = DownloadRequest.Builder(track.id, android.net.Uri.parse(resolved.url))
+                            .setData(encodePins(listOf(track)).toByteArray())
+                        if (isHls) {
+                            builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+                        } else {
+                            builder.setCustomCacheKey(scFileKey(track.id))
+                        }
+                        builder.build()
+                    }
+                    is SoundCloudStreamResolution.YouTubeFallback -> {
+                        val ceiling = quality.ceiling
+                        val ytmUri = YouTubeUris.withCeiling(android.net.Uri.parse("${YouTubeUris.SCHEME}://track/${resolved.videoId}"), ceiling)
+                        DownloadRequest.Builder(track.id, ytmUri)
+                            .setCustomCacheKey(YouTubeUris.cacheKey(track.id, ceiling))
+                            .setData(encodePins(listOf(track)).toByteArray()).build()
+                    }
+                    is SoundCloudStreamResolution.GoPlusUnavailable -> {
+                        SoundCloudPlaybackNotice.emitGoPlusUnavailable(resolved.trackTitle)
+                        throw SoundCloudGoPlusException(resolved.trackTitle)
+                    }
+                }
             } else {
-                val ceiling = quality.ceiling
-                val uri = YouTubeUris.withCeiling(checkNotNull(YouTubeUris.of(track)), ceiling)
-                DownloadRequest.Builder(track.id, uri).setCustomCacheKey(YouTubeUris.cacheKey(track.id, ceiling))
-                    .setData(encodePins(listOf(track)).toByteArray()).build()
+                val addonFile = addonFileFor(context, track, quality == `in`.melo.data.AudioQuality.LOSSLESS && settings.directSourceStream)
+                if (addonFile != null) {
+                    DownloadRequest.Builder(track.id, android.net.Uri.parse(addonFile.stream.url))
+                        .setCustomCacheKey(addonFileKey(addonFile.addonId, track.id))
+                        .setData(encodePins(listOf(track)).toByteArray()).build()
+                } else {
+                    val ceiling = quality.ceiling
+                    val uri = YouTubeUris.withCeiling(checkNotNull(YouTubeUris.of(track)), ceiling)
+                    DownloadRequest.Builder(track.id, uri).setCustomCacheKey(YouTubeUris.cacheKey(track.id, ceiling))
+                        .setData(encodePins(listOf(track)).toByteArray()).build()
+                }
             }
             // A user can cancel a collection while it is being prepared.
             if (records.values.any { record -> record.tracks.any { it.id == track.id } }) {
@@ -273,7 +353,8 @@ object DownloadCenter {
                 withTimeout(5_000) { while (current.downloadIndex.getDownload(track.id) == null) delay(50) }
             }
         } catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) {
+        catch (failure: Exception) {
+            android.util.Log.w("DownloadCenter", "prepareTrack failed for ${track.id}", failure)
             if (NetworkMonitor.online.value) { failed.add(track.id); failures.remove(track.id)?.invoke() }
         }
     }
@@ -336,6 +417,11 @@ object DownloadCenter {
     private const val ADDON_FILE_KEY = "addonfile:"
     internal fun addonFileKey(addonId: String, trackId: String) = "$ADDON_FILE_KEY$addonId:$trackId"
     internal fun isAddonFileKey(key: String?) = key?.startsWith(ADDON_FILE_KEY) == true
+
+    /** Where a SoundCloud track's downloaded file is kept inside [cache]. */
+    private const val SC_FILE_KEY = "scfile:"
+    internal fun scFileKey(trackId: String) = "$SC_FILE_KEY$trackId"
+    internal fun isSoundCloudFileKey(key: String?) = key?.startsWith(SC_FILE_KEY) == true
 }
 
 /** Owns even the preparation phase, so leaving the activity never abandons a batch. */

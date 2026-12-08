@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SoundCloud source mark: stylized cloud silhouette with equalizer bars, single-path for tinting. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FF000000"
+        android:pathData="M11.5,7.2C13.7,7.2 15.6,8.7 16.2,10.8C16.6,10.6 17.1,10.5 17.6,10.5C19.5,10.5 21,12 21,13.9C21,15.8 19.5,17.3 17.6,17.3H11.5C11.1,17.3 10.8,17 10.8,16.6V7.9C10.8,7.5 11.1,7.2 11.5,7.2Z M8.6,9.2H9.6V17.3H8.6V9.2Z M6.4,10.8H7.4V17.3H6.4V10.8Z M4.2,12.4H5.2V17.3H4.2V12.4Z M2.2,14H3.1V17.3H2.2V14Z" />
+</vector>

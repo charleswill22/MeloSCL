@@ -144,8 +144,11 @@ fun SongInfoBottomSheet(
             Row1Actions(
                 isFavorite = isFavorite,
                 onPlaySong = { onPlaySong(); onDismiss() },
-                // YouTube Music tracks are liked on the device (and on the Google account when there is one).
-                onToggleFavorite = if (spotifyPages || song.source == `in`.melo.data.MusicSource.YouTubeMusic) onToggleFavorite else null,
+                // YouTube Music and SoundCloud tracks can be liked directly from the sheet.
+                onToggleFavorite = if (spotifyPages ||
+                    song.source == `in`.melo.data.MusicSource.YouTubeMusic ||
+                    song.source == `in`.melo.data.MusicSource.SoundCloud
+                ) onToggleFavorite else null,
                 onShareClick = if (song.isLocal) null else ({ context.shareMusic(song.toMusic()) }),
                 playButtonShape = MeloLayout.PillShape,
                 evenCornerRadiusElems = 26.dp

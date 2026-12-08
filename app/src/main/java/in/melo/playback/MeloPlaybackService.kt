@@ -169,6 +169,7 @@ class MeloPlaybackService : MediaLibraryService() {
         fun telemetryCatalog(): String = when (musicSourceOf(player.currentMediaItem?.mediaId.orEmpty())) {
             MusicSource.Spotify -> "spotify_catalog"
             MusicSource.YouTubeMusic -> "youtube_music"
+            MusicSource.SoundCloud -> "soundcloud"
             MusicSource.Local -> "local"
             MusicSource.Addon -> "addon"
         }

@@ -346,6 +346,7 @@ private fun SearchSource.labelRes(): Int = when (this) {
     SearchSource.All -> R.string.search_source_all
     SearchSource.Spotify -> R.string.search_source_spotify
     SearchSource.YouTubeMusic -> R.string.search_source_youtube_short
+    SearchSource.SoundCloud -> R.string.search_source_soundcloud
     SearchSource.Local -> R.string.search_source_device
     SearchSource.Addons -> R.string.search_source_addons
 }
@@ -354,6 +355,7 @@ private fun SearchSource.iconRes(): Int = when (this) {
     SearchSource.All -> R.drawable.ic_melo_mark
     SearchSource.Spotify -> R.drawable.ic_source_spotify
     SearchSource.YouTubeMusic -> R.drawable.ic_source_youtube_music
+    SearchSource.SoundCloud -> R.drawable.ic_source_soundcloud
     SearchSource.Local -> R.drawable.rounded_library_music_24
     SearchSource.Addons -> R.drawable.outline_high_quality_24
 }
@@ -363,6 +365,7 @@ private fun SearchSource.tint(): Color = when (this) {
     SearchSource.All -> MaterialTheme.colorScheme.primary
     SearchSource.Spotify -> Color(0xFF1DB954)
     SearchSource.YouTubeMusic -> Color(0xFFFF0033)
+    SearchSource.SoundCloud -> Color(0xFFFF5500)
     SearchSource.Local -> MaterialTheme.colorScheme.onSurfaceVariant
     SearchSource.Addons -> MaterialTheme.colorScheme.tertiary
 }
