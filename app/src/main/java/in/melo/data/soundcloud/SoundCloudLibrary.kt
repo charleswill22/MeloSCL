@@ -36,15 +36,12 @@ object SoundCloudLibrary {
             page.tracks.forEach { track -> if (seen.add(track.id)) all.add(track) }
             next = page.nextHref
         }
-        return all
+        return SoundCloudLocalLikesStore.mergeWithRemote(all)
     }
 
-    fun setTrackLiked(trackId: Long, liked: Boolean) {
-        val userId = SoundCloudAccount.info.value?.id
-            ?: throw SoundCloudAuthRequired("Connect a SoundCloud account first.")
-        val url = "${SoundCloudClient.API_V2}/users/$userId/track_likes/$trackId"
-        if (liked) SoundCloudClient.apiPutEmpty(url) else SoundCloudClient.apiDelete(url)
-        SoundCloudTrackMetaStore.updateLiked(trackId, liked)
+    fun setTrackLiked(track: Music, liked: Boolean) {
+        if (liked) SoundCloudLocalLikesStore.like(track)
+        else SoundCloudLocalLikesStore.unlike(track.id)
     }
 
     /** Returns both created (including private) and liked playlists for the signed-in account, deduplicated. */

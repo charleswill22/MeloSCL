@@ -703,18 +703,16 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun toggleSoundCloudLike(track: Music) {
-        val trackId = track.id.removePrefix(`in`.melo.data.soundcloud.SC_TRACK_PREFIX).toLongOrNull() ?: return
-        if (!`in`.melo.data.soundcloud.SoundCloudAccount.signedIn) {
-            mutableMessage.value = app.getString(`in`.melo.R.string.soundcloud_connect_subtitle)
-            return
-        }
+        if (!track.id.startsWith(`in`.melo.data.soundcloud.SC_TRACK_PREFIX)) return
         val previousLikes = mutableSoundCloudLikes.value
         val currentlyLiked = previousLikes.any { it.id == track.id }
         val nextLiked = !currentlyLiked
         val updatedLikes = if (nextLiked) (listOf(track) + previousLikes.filterNot { it.id == track.id })
             else previousLikes.filterNot { it.id == track.id }
 
-        // Optimistically update likes list, heart icon state, cached prefs, and SoundCloud Likes playlist detail.
+        // Persist in the hybrid local likes overlay (merged over remote SoundCloud likes) so
+        // liking/unliking works immediately and offline without hitting DataDome-gated write endpoints.
+        `in`.melo.data.soundcloud.SoundCloudLibrary.setTrackLiked(track, nextLiked)
         mutableSoundCloudLikes.value = updatedLikes
         savedIds.update { if (nextLiked) it + track.id else it - track.id }
         preferences.edit { putString(KEY_SOUNDCLOUD_LIKES, encodePins(updatedLikes)) }
@@ -722,30 +720,6 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
             ui.register(likesItem)
             mutableDetails.update {
                 it + (likesItem.id to DetailUi(CatalogDetail(likesItem, updatedLikes, total = updatedLikes.size)))
-            }
-        }
-
-        if (!online.value) return
-        viewModelScope.launch {
-            try {
-                withContext(Dispatchers.IO) { `in`.melo.data.soundcloud.SoundCloudLibrary.setTrackLiked(trackId, nextLiked) }
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (auth: `in`.melo.data.soundcloud.SoundCloudAuthRequired) {
-                mutableSoundCloudLikes.value = previousLikes
-                savedIds.update { if (currentlyLiked) it + track.id else it - track.id }
-                soundCloudAccountLost(auth)
-            } catch (failure: Exception) {
-                // Roll back optimistic state if SoundCloud rejected the like mutation.
-                mutableSoundCloudLikes.value = previousLikes
-                savedIds.update { if (currentlyLiked) it + track.id else it - track.id }
-                preferences.edit { putString(KEY_SOUNDCLOUD_LIKES, encodePins(previousLikes)) }
-                soundCloudLikesItem()?.let { likesItem ->
-                    mutableDetails.update {
-                        it + (likesItem.id to DetailUi(CatalogDetail(likesItem, previousLikes, total = previousLikes.size)))
-                    }
-                }
-                `in`.melo.data.diagnostics.DiagnosticLog.record("soundcloud-library", "like ${failure.javaClass.simpleName} \"${failure.message}\"")
-                mutableMessage.value = failure.message ?: app.getString(`in`.melo.R.string.soundcloud_signin_failed)
             }
         }
     }

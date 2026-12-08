@@ -99,4 +99,24 @@ class SoundCloudIntegrationTest {
         assertEquals(MusicSource.SoundCloud, musicSourceOf("sc:user:42"))
         assertEquals(MusicSource.SoundCloud, musicSourceOf(SC_LIKES_ID))
     }
+
+    @Test
+    fun mergesHybridLocalAndRemoteSoundCloudLikes() {
+        SoundCloudLocalLikesStore.clearInMemoryForTest()
+        val remoteA = `in`.melo.data.Music("sc:track:1", "Track A", "Artist A", `in`.melo.data.MusicKind.Track)
+        val remoteB = `in`.melo.data.Music("sc:track:2", "Track B", "Artist B", `in`.melo.data.MusicKind.Track)
+        val localC = `in`.melo.data.Music("sc:track:3", "Track C", "Artist C", `in`.melo.data.MusicKind.Track)
+
+        SoundCloudLocalLikesStore.like(localC)
+        SoundCloudLocalLikesStore.unlike(remoteA.id)
+
+        val merged = SoundCloudLocalLikesStore.mergeWithRemote(listOf(remoteA, remoteB))
+        assertEquals(listOf("sc:track:3", "sc:track:2"), merged.map { it.id })
+
+        // Re-liking a previously unliked remote track restores it at the top.
+        SoundCloudLocalLikesStore.like(remoteA)
+        val restored = SoundCloudLocalLikesStore.mergeWithRemote(listOf(remoteA, remoteB))
+        assertEquals(listOf("sc:track:1", "sc:track:3", "sc:track:2"), restored.map { it.id })
+        SoundCloudLocalLikesStore.clearInMemoryForTest()
+    }
 }

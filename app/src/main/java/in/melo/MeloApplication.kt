@@ -44,6 +44,7 @@ class MeloApplication : Application(), ImageLoaderFactory {
         `in`.melo.data.youtube.innertubex.InnerTubeXResolver.init(this)
         `in`.melo.data.soundcloud.SoundCloudClient.init(this)
         `in`.melo.data.soundcloud.SoundCloudAccount.init(this)
+        `in`.melo.data.soundcloud.SoundCloudLocalLikesStore.init(this)
     }
 
     /** Covers stay on disk whatever the CDN's cache headers say: they never change for a given address. */

@@ -194,15 +194,13 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
         val track = player.currentMediaItem?.let(::musicOf) ?: return
         if (!canLike(track)) return
         AutoBridge.toggleFavorite?.let { toggle -> toggle(track); return }
-        // The app is closed: handle SoundCloud likes directly when signed in.
+        // The app is closed: handle SoundCloud likes directly in the hybrid local store.
         if (track.id.startsWith(`in`.melo.data.soundcloud.SC_TRACK_PREFIX)) {
-            val scId = track.id.removePrefix(`in`.melo.data.soundcloud.SC_TRACK_PREFIX).toLongOrNull() ?: return
-            if (!`in`.melo.data.soundcloud.SoundCloudAccount.signedIn) return
             val likes = soundCloudLikes()
             val liked = likes.none { it.id == track.id }
             val next = if (liked) listOf(track) + likes else likes.filterNot { it.id == track.id }
             preferences.edit().putString(KEY_SOUNDCLOUD_LIKES, encodePins(next)).apply()
-            scope.launch(Dispatchers.IO) { runCatching { `in`.melo.data.soundcloud.SoundCloudLibrary.setTrackLiked(scId, liked) } }
+            `in`.melo.data.soundcloud.SoundCloudLibrary.setTrackLiked(track, liked)
             return
         }
         // The app is closed: the like is kept as the app keeps it, and YouTube Music hears of it.
