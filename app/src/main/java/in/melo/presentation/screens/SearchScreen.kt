@@ -20,9 +20,11 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +52,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,6 +71,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -212,6 +216,34 @@ fun SearchScreen(
                 }
             }
 
+            val quickPlatforms = remember(discovery.spotifyEnabled) {
+                buildList {
+                    if (discovery.spotifyEnabled) add(SearchSource.Spotify)
+                    add(SearchSource.SoundCloud)
+                    add(SearchSource.YouTubeMusic)
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                quickPlatforms.forEach { source ->
+                    SearchPlatformChip(
+                        source = source,
+                        selected = discovery.activeSource == source,
+                        onClick = {
+                            keyboard?.hide()
+                            val next = if (discovery.activeSource == source) SearchSource.All else source
+                            model.setSearchSource(next)
+                        },
+                    )
+                }
+            }
+
             Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                 if (searchQuery.isBlank()) {
                     if (visibleHistory.isNotEmpty()) {
@@ -338,6 +370,52 @@ fun SearchScreen(
     }
     SongOptionsHost(ui, navController, selected, emptyList(), searchQuery) { selected = null }
     MusicOptionsHost(ui, navController, optionsFor) { optionsFor = null }
+}
+
+private fun SearchSource.platformLabelRes(): Int = when (this) {
+    SearchSource.Spotify -> R.string.search_source_spotify
+    SearchSource.SoundCloud -> R.string.search_source_soundcloud
+    SearchSource.YouTubeMusic -> R.string.search_source_youtube
+    else -> labelRes()
+}
+
+@Composable
+private fun SearchPlatformChip(
+    source: SearchSource,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val accent = source.tint()
+    val containerColor = if (selected) accent.copy(alpha = 0.22f) else MaterialTheme.colorScheme.controlFill
+    val borderColor = if (selected) accent.copy(alpha = 0.75f) else Color.Transparent
+    val contentColor = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = containerColor,
+        border = if (selected) BorderStroke(1.dp, borderColor) else null,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painter = meloPainter(source.iconRes()),
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = stringResource(source.platformLabelRes()),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = contentColor,
+                maxLines = 1,
+            )
+        }
+    }
 }
 
 private val SOURCE_SEGMENT_MIN_WIDTH = 92.dp
