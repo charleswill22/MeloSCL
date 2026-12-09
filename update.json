@@ -1,0 +1,16 @@
+{
+    "tag_name":  "v1.4.2-beta.4",
+    "draft":  false,
+    "prerelease":  true,
+    "html_url":  "https://github.com/charleswill22/MeloSCL/releases/tag/v1.4.2-beta.4",
+    "body":  "## Novidades da v1.4.2-beta.4\n\n- Corrigida a verificação de atualizações dentro do app: agora utiliza o manifesto direto pela CDN do GitHub (update.json), sem sofrer bloqueio de limite de requisições (\rate limit) da API do GitHub.\n- Mantidos os botões rápidos de plataforma (**Spotify**, **SoundCloud** e **YouTube Music**) no topo da pesquisa e as notas de atualização em português do Brasil.",
+    "assets":  [
+                   {
+                       "name":  "MeloSCL-v1.4.2-beta.4.apk",
+                       "browser_download_url":  "https://github.com/charleswill22/MeloSCL/releases/download/v1.4.2-beta.4/MeloSCL-v1.4.2-beta.4.apk",
+                       "size":  203135400,
+                       "digest":  "sha256:3e8b2f30447dbd903d9801159adcb7127b57a89a3179fca2c1df19071337bdc0",
+                       "state":  "uploaded"
+                   }
+               ]
+}

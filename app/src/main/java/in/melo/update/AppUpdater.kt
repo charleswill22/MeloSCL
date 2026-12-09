@@ -80,7 +80,7 @@ internal class AppUpdater private constructor(context: Context) {
         if (manual) mutable.value = UpdateState.Checking
         job = scope.launch {
             try {
-                val release = withContext(Dispatchers.IO) { fetchLatest("${GitHubRelease.API}?per_page=10") }
+                val release = withContext(Dispatchers.IO) { fetchLatest() }
                 val installed = Version.parse(BuildConfig.VERSION_NAME)
                 if (release != null && installed != null && Version.parse(release.tag)!! > installed) {
                     newer.value = release
@@ -110,7 +110,10 @@ internal class AppUpdater private constructor(context: Context) {
             return
         }
         if (previous == installedVersion) return
-        val release = withContext(Dispatchers.IO) { fetch("${GitHubRelease.API}/tags/v$installedVersion") }
+        val release = withContext(Dispatchers.IO) {
+            fetchRawManifest()?.takeIf { Version.parse(it.tag)?.compareTo(Version.parse(installedVersion) ?: return@takeIf false) == 0 }
+                ?: runCatching { fetch("${GitHubRelease.API}/tags/v$installedVersion") }.getOrNull()
+        }
         if (release != null && release.notes.isNotBlank()) {
             mutable.value = UpdateState.Notes(release)
         } else {
@@ -122,10 +125,16 @@ internal class AppUpdater private constructor(context: Context) {
         }
     }
 
-    private fun fetchLatest(url: String): GitHubRelease? {
-        val text = fetchJson(url) ?: return null
+    private fun fetchLatest(): GitHubRelease? {
+        fetchRawManifest()?.let { return it }
+        val text = fetchJson("${GitHubRelease.API}?per_page=10") ?: return null
         return GitHubRelease.parseList(text)
     }
+
+    private fun fetchRawManifest(): GitHubRelease? = runCatching {
+        val text = fetchJson(GitHubRelease.RAW_MANIFEST) ?: return null
+        GitHubRelease.parse(text)
+    }.getOrNull()
 
     private fun fetch(url: String): GitHubRelease? {
         val text = fetchJson(url) ?: return null

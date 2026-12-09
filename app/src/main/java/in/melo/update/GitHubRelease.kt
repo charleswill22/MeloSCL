@@ -23,6 +23,7 @@ internal data class GitHubRelease(
         val REPOSITORY = BuildConfig.UPDATE_REPOSITORY
         val LATEST_PAGE = "https://github.com/$REPOSITORY/releases"
         val API = "https://api.github.com/repos/$REPOSITORY/releases"
+        val RAW_MANIFEST = "https://raw.githubusercontent.com/$REPOSITORY/main/update.json"
         private val TV_PREFIXES = listOf("Melo-TV-", "MeloSCL-TV-")
 
         fun parse(

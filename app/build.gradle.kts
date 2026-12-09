@@ -49,8 +49,8 @@ android {
         applicationId = resolvedApplicationId
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "1.4.2-beta.3"
+        versionCode = 15
+        versionName = "1.4.2-beta.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // A fork must never offer the upstream APK as an update.
         buildConfigField("String", "UPDATE_REPOSITORY", "\"$updateRepository\"")
