@@ -1,15 +1,15 @@
 {
-    "tag_name":  "v1.5.0-beta.2",
+    "tag_name":  "v1.5.0-beta.3",
     "draft":  false,
     "prerelease":  true,
-    "html_url":  "https://github.com/charleswill22/MeloSCL/releases/tag/v1.5.0-beta.2",
-    "body":  "## Novidades da v1.5.0-beta.2\n\n- **Distorção Liquid Glass no Mini Player:** adicionado suporte à refração de lente estilo iOS no fundo do mini player, agora distorcendo o conteúdo atrás dele mesmo quando o desfoque estiver desabilitado.\n- **Verificação de atualizações instantânea:** adicionado cache-buster na leitura do manifesto (update.json) para detectar novas versões imediatamente sem aguardar o cache de 5 minutos da CDN.",
+    "html_url":  "https://github.com/charleswill22/MeloSCL/releases/tag/v1.5.0-beta.3",
+    "body":  "## Novidades da v1.5.0-beta.3\n\n- **Renovação automática da sessão do SoundCloud:** agora o login também captura e guarda criptografado o oauth_refresh_token emitido pelo SoundCloud. Quando o token de acesso expirar (HTTP 401), o app renova automaticamente em segundo plano sem deslogar sua conta.\n- *Dica:* para ativar a renovação automática, desconecte e conecte sua conta do SoundCloud **uma vez** após atualizar para esta versão (para capturar o oauth_refresh_token).",
     "assets":  [
                    {
-                       "name":  "MeloSCL-v1.5.0-beta.2.apk",
-                       "browser_download_url":  "https://github.com/charleswill22/MeloSCL/releases/download/v1.5.0-beta.2/MeloSCL-v1.5.0-beta.2.apk",
-                       "size":  124432783,
-                       "digest":  "sha256:eb6488b019024bfe769b8ebccd9090cc7d4c2f1fddb3f9e0ccc9dfe284fe77f4",
+                       "name":  "MeloSCL-v1.5.0-beta.3.apk",
+                       "browser_download_url":  "https://github.com/charleswill22/MeloSCL/releases/download/v1.5.0-beta.3/MeloSCL-v1.5.0-beta.3.apk",
+                       "size":  124432787,
+                       "digest":  "sha256:97de0dee801fe3b770ea8c8b9ce5e7f4aa29b4340a332e7e499193fec9defa97",
                        "state":  "uploaded"
                    }
                ]

@@ -119,4 +119,13 @@ class SoundCloudIntegrationTest {
         assertEquals(listOf("sc:track:1", "sc:track:3", "sc:track:2"), restored.map { it.id })
         SoundCloudLocalLikesStore.clearInMemoryForTest()
     }
+
+    @Test
+    fun parsesOAuthRefreshTokenResponse() {
+        val json = """{"access_token":"2-298612-102030-NewAccessToken99","refresh_token":"rt_rotated_token_12345","expires_in":3600}"""
+        val parsed = SoundCloudClient.parseRefreshTokenResponse(json)
+        assertEquals("2-298612-102030-NewAccessToken99", parsed?.first)
+        assertEquals("rt_rotated_token_12345", parsed?.second)
+        assertNull(SoundCloudClient.parseRefreshTokenResponse("""{"error":"invalid_grant"}"""))
+    }
 }

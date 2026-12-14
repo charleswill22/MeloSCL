@@ -611,8 +611,8 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
         )
     }
 
-    suspend fun connectSoundCloud(rawToken: String): `in`.melo.data.soundcloud.SoundCloudAccountInfo {
-        val info = withContext(Dispatchers.IO) { `in`.melo.data.soundcloud.SoundCloudAccount.connectToken(rawToken) }
+    suspend fun connectSoundCloud(rawToken: String, rawRefreshToken: String? = null): `in`.melo.data.soundcloud.SoundCloudAccountInfo {
+        val info = withContext(Dispatchers.IO) { `in`.melo.data.soundcloud.SoundCloudAccount.connectToken(rawToken, rawRefreshToken) }
         runCatching { android.webkit.CookieManager.getInstance().apply { removeAllCookies(null); flush() } }
         refreshSoundCloudLibrary()
         return info
