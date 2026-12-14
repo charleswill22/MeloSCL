@@ -46,6 +46,8 @@ data class Playback(
     val remainingContextTracks: Int = 0,
     /** Last track in the logical context, including tracks outside the player's loaded window. */
     val contextTailId: String? = null,
+    /** The first song after the current one that autoplay chose; the queue draws its heading above it. */
+    val autoplayFromId: String? = null,
 ) { val track: Music? get() = queue.getOrNull(index) }
 
 /** Outlives the activity, like the playback service whose queue it describes. */
@@ -198,6 +200,7 @@ class SpotifyPlayer(context: Context, scope: CoroutineScope) : AutoCloseable {
     fun addToQueue(tracks: List<Music>) { controller?.let { player ->
         val valid = tracks.filter(Music::isPlayableTrack)
         if (valid.isEmpty()) return
+        if (`in`.melo.together.Together.queueFromListener(valid, playNext = false)) return
         if (player.mediaItemCount == 0) { play(valid, 0); return }
         val position = player.currentMediaItemIndex + 1 + userQueue(player).size
         player.addMediaItems(position, valid.map { mediaItem(it, queued = true) })
@@ -207,6 +210,7 @@ class SpotifyPlayer(context: Context, scope: CoroutineScope) : AutoCloseable {
     fun playNext(tracks: List<Music>) { controller?.let { player ->
         val valid = tracks.filter(Music::isPlayableTrack)
         if (valid.isEmpty()) return
+        if (`in`.melo.together.Together.queueFromListener(valid, playNext = true)) return
         if (player.mediaItemCount == 0) { play(valid, 0); return }
         player.addMediaItems(player.currentMediaItemIndex + 1, valid.map { mediaItem(it, queued = true) })
         queueChanged = true; update(player)
@@ -324,7 +328,6 @@ class SpotifyPlayer(context: Context, scope: CoroutineScope) : AutoCloseable {
     /** Adds a prefetched batch only if the same radio context is still at its expected tail. */
     fun appendRadioRecommendations(expectedTailId: String, tracks: List<Music>): Boolean {
         val player = controller ?: return false
-        if (!hasRadioRecommendations) return false
         val currentContext = context().first
         if (currentContext.lastOrNull()?.id != expectedTailId) return false
 
@@ -338,6 +341,7 @@ class SpotifyPlayer(context: Context, scope: CoroutineScope) : AutoCloseable {
 
         after = after + added
         ShuffleMemory.original = ShuffleMemory.original?.let { it + added }
+        hasRadioRecommendations = true
         seenRadioRecommendationIds.addAll(added.map(Music::id))
         queueChanged = true
         update(player)
@@ -441,6 +445,12 @@ class SpotifyPlayer(context: Context, scope: CoroutineScope) : AutoCloseable {
         if (failed) player.prepare()
         player.play()
     } }
+    /** Moves to [index] without starting it: while casting, the phone only follows the receiver. */
+    fun moveTo(index: Int) { controller?.let { player ->
+        if (index !in 0 until player.mediaItemCount || index == player.currentMediaItemIndex) return@let
+        player.pause()
+        player.seekToDefaultPosition(index)
+    } }
     fun insert(index: Int, tracks: List<Music>) {
         val valid = tracks.filter(Music::isPlayableTrack)
         if (valid.isEmpty()) return
@@ -480,6 +490,7 @@ class SpotifyPlayer(context: Context, scope: CoroutineScope) : AutoCloseable {
         val remainingContextTracks = (player.mediaItemCount - player.currentMediaItemIndex - 1)
             .coerceAtLeast(0) + after.size
         val contextTailId = after.lastOrNull()?.id ?: queue.lastOrNull()?.id
+        val queuedCount = userQueue(player).size
         val error = player.playerError?.let { failure ->
             generateSequence<Throwable>(failure) { it.cause }.take(12)
                 .firstOrNull { it is SpotifyFailure || it is `in`.melo.data.youtube.YouTubeFailure }?.message
@@ -489,8 +500,21 @@ class SpotifyPlayer(context: Context, scope: CoroutineScope) : AutoCloseable {
         mutableState.value = Playback(queue, index, player.isPlaying, player.playbackState == Player.STATE_BUFFERING,
             player.currentPosition.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(), duration.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
             ShuffleMemory.enabled, player.repeatMode, error, player.hasNextMediaItem() || after.isNotEmpty(), player.playWhenReady, currentAudioFormat(appContext, player, queue.getOrNull(index)),
-            userQueue(player).size, hasRadioRecommendations, remainingContextTracks, contextTailId)
+            queuedCount, canReplaceRadio(queue, index, queuedCount), remainingContextTracks, contextTailId,
+            // An autoplay song moved into the user's queue belongs to that queue now.
+            autoplayFromId = if (hasRadioRecommendations) {
+                queue.drop(index + 1 + queuedCount).firstOrNull { it.id in seenRadioRecommendationIds }?.id
+            } else null)
         remember(player)
+    }
+    /**
+     * Autoplay songs can be swapped for a fresh batch only once the list itself is used up: when the
+     * songs after the current one (past the user's queue) are autoplay songs, not the rest of an album.
+     */
+    private fun canReplaceRadio(queue: List<Music>, index: Int, queuedCount: Int): Boolean {
+        if (!hasRadioRecommendations) return false
+        val next = queue.drop(index + 1 + queuedCount).firstOrNull() ?: after.firstOrNull() ?: return true
+        return next.id in seenRadioRecommendationIds
     }
     /** What the queue looked like when it was last written down, compared by identity. */
     private var savedLists: Triple<List<Music>, List<Music>, List<Music>>? = null
@@ -557,7 +581,7 @@ private fun currentAudioFormat(context: android.content.Context, player: Player,
             ?: track?.quality?.takeUnless { isLosslessMime(format.sampleMimeType) }
                 ?.let(STATED_KBPS::find)?.groupValues?.get(1)?.toIntOrNull()?.times(1000)
     }
-    return `in`.melo.data.audioQualityLabel(format.sampleMimeType, format.sampleRate.takeIf { it > 0 }, bitrate)
+    return `in`.melo.data.audioQualityLabel(format.sampleMimeType, format.sampleRate.takeIf { it > 0 }, `in`.melo.data.plausibleBitrate(format.sampleMimeType, bitrate))
 }
 
 /** The add-on copy's bitrate: the one it states, or its size in the add-on cache over the track's length. */
@@ -609,7 +633,7 @@ private fun Music.isPlayableTrack(): Boolean = kind == MusicKind.Track &&
 
 /** Set on the tracks the user queued ("Add to queue", "Play next"). */
 private const val QUEUED = "queued"
-private fun MediaItem.isQueued(): Boolean = mediaMetadata.extras?.getBoolean(QUEUED) == true
+internal fun MediaItem.isQueued(): Boolean = mediaMetadata.extras?.getBoolean(QUEUED) == true
 
 /** Marks the media items of one list started from Android Auto. */
 private const val AUTO_LOAD = "autoLoad"
@@ -629,6 +653,15 @@ internal object AutoHandoff {
  */
 internal object CarQueue {
     fun shuffleOn(context: Context): Boolean { ShuffleMemory.load(context); return ShuffleMemory.enabled }
+
+    /** Turns shuffle on for a car "Shuffle play" without flipping it off if it was already on. */
+    fun ensureShuffleOn(context: Context) {
+        ShuffleMemory.load(context)
+        if (ShuffleMemory.enabled) return
+        ShuffleMemory.enabled = true
+        ShuffleMemory.save(context)
+        AutoBridge.changed()
+    }
 
     fun toggleShuffle(context: Context, player: Player) {
         ShuffleMemory.load(context)
@@ -713,8 +746,23 @@ internal fun autoQueue(context: Context, tracks: List<Music>, index: Int, reorde
     return ordered.subList(from, to).map { mediaItem(it, false, ceiling, load) } to start - from
 }
 
-/** One track as the player plays it, for a car adding to the queue. */
-internal fun playableItem(context: Context, track: Music): MediaItem = mediaItem(track, true, currentCeiling(context))
+/**
+ * Loads [LastQueue] into an empty player and prepares it paused so Android Auto shows the last
+ * track instead of "tap to open". Does not play.
+ */
+internal fun seedLastQueueIfEmpty(context: Context, player: Player): Boolean {
+    if (player.mediaItemCount > 0) return false
+    val snapshot = LastQueue.load(context) ?: return false
+    val (queue, start) = autoQueue(context, snapshot.entries.map { it.track }, snapshot.index, reorder = false)
+    if (queue.isEmpty()) return false
+    player.playWhenReady = false
+    player.setMediaItems(queue, start, snapshot.positionMs)
+    if (player.playbackState == Player.STATE_IDLE) player.prepare()
+    return true
+}
+
+/** One track as the player plays it, for a car (or a room) adding to the queue. */
+internal fun playableItem(context: Context, track: Music, queued: Boolean = true): MediaItem = mediaItem(track, queued, currentCeiling(context))
 
 private fun currentCeiling(context: Context): Long? = `in`.melo.data.AudioQuality.current(
     context, `in`.melo.data.preferences.SettingsStore.get(context).settings.value,
@@ -725,6 +773,7 @@ private fun mediaItem(track: Music, queued: Boolean, ceiling: Long?, load: Strin
     // YouTube Music tracks and Spotify tracks are both read from YouTube Music; SoundCloud, add-on rows and device files play directly.
     val soundCloud = `in`.melo.data.soundcloud.SoundCloudUris.of(track)
     val youtube = if (soundCloud == null) YouTubeUris.of(track)?.let { YouTubeUris.withCeiling(it, ceiling) } else null
+    val tags = `in`.melo.data.trackTags(track.subtitle, track.album)
     return MediaItem.Builder().setMediaId(track.id)
         .setUri(soundCloud ?: youtube ?: `in`.melo.data.addons.AddonUris.uriOf(track.id) ?: track.mediaUri?.let(Uri::parse) ?: Uri.parse(track.id))
         .apply {
@@ -733,11 +782,15 @@ private fun mediaItem(track: Music, queued: Boolean, ceiling: Long?, load: Strin
                 setCustomCacheKey(`in`.melo.data.soundcloud.SoundCloudUris.cacheKey(it))
             }
         }
-        .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).setArtist(track.subtitle)
+        .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).setArtist(tags.artist)
+            .apply {
+                tags.album.takeIf(String::isNotBlank)?.let { setAlbumTitle(it) }
+                `in`.melo.data.ArtistCredits.primary(tags.artist).takeIf(String::isNotBlank)?.let { setAlbumArtist(it) }
+            }
             .setArtworkUri(CarArtworkProvider.playingUri(`in`.melo.data.largestSpotifyImage(track.imageUrl))).setIsPlayable(true).setIsBrowsable(false)
             .setExtras(Bundle().apply {
                 putInt("duration", track.durationMs); putInt("artwork", track.artwork)
-                putString("album", track.album); putString("mediaUri", track.mediaUri); putString("quality", track.quality)
+                putString("album", track.album); putString(SUBTITLE, track.subtitle); putString("mediaUri", track.mediaUri); putString("quality", track.quality)
                 if (queued) putBoolean(QUEUED, true)
                 if (load != null) putString(AUTO_LOAD, load)
             }).build()).build()

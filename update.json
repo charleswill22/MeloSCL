@@ -1,15 +1,15 @@
 {
-    "tag_name":  "v1.4.2-beta.4",
+    "tag_name":  "v1.5.0-beta.4",
     "draft":  false,
     "prerelease":  true,
-    "html_url":  "https://github.com/charleswill22/MeloSCL/releases/tag/v1.4.2-beta.4",
-    "body":  "## Novidades da v1.4.2-beta.4\n\n- Corrigida a verificação de atualizações dentro do app: agora utiliza o manifesto direto pela CDN do GitHub (update.json), sem sofrer bloqueio de limite de requisições (\rate limit) da API do GitHub.\n- Mantidos os botões rápidos de plataforma (**Spotify**, **SoundCloud** e **YouTube Music**) no topo da pesquisa e as notas de atualização em português do Brasil.",
+    "html_url":  "https://github.com/charleswill22/MeloSCL/releases/tag/v1.5.0-beta.4",
+    "body":  "## Novidades da v1.5.0-beta.4 (Base Estável 1.5.0)\n\n- **Base revertida para o Melo 1.5.0 estável (\u000b1.5.0):** removidos os 33 commits experimentais pós-1.5.0 para eliminar os travamentos e paradas de música por consumo de memória.\n- **Todas as melhorias do MeloSCL mantidas:**\n  - Renovação automática da sessão do SoundCloud via oauth_refresh_token.\n  - Distorção Liquid Glass (refração de lente estilo iOS) no fundo do Mini Player.\n  - Aba **Curtidas** separada + playlist **Curtidas do SoundCloud** listando somente as baixadas quando desconectado.\n  - Botões rápidos com logo e nome (**Spotify**, **SoundCloud**, **YouTube Music**) no topo da pesquisa.\n  - Identidade visual Verde+Laranja, Android Auto com SoundCloud e atualizador via update.json sem rate limit.",
     "assets":  [
                    {
-                       "name":  "MeloSCL-v1.4.2-beta.4.apk",
-                       "browser_download_url":  "https://github.com/charleswill22/MeloSCL/releases/download/v1.4.2-beta.4/MeloSCL-v1.4.2-beta.4.apk",
-                       "size":  203135400,
-                       "digest":  "sha256:3e8b2f30447dbd903d9801159adcb7127b57a89a3179fca2c1df19071337bdc0",
+                       "name":  "MeloSCL-v1.5.0-beta.4.apk",
+                       "browser_download_url":  "https://github.com/charleswill22/MeloSCL/releases/download/v1.5.0-beta.4/MeloSCL-v1.5.0-beta.4.apk",
+                       "size":  123884523,
+                       "digest":  "sha256:a0077e7f76337e56defc3837f003b28dd8e39c8c8b5a2f535bf28df3d8a90bd6",
                        "state":  "uploaded"
                    }
                ]

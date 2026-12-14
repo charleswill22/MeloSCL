@@ -108,7 +108,13 @@ open class DiscordWebSocket(
      */
     private val supervisor = SupervisorJob()
 
-    override val coroutineContext: CoroutineContext = supervisor + Dispatchers.Default
+    // A socket that drops fails whatever was writing to it at the time; that is a reconnect,
+    // never a reason to take the app down with it.
+    private val failures = kotlinx.coroutines.CoroutineExceptionHandler { _, error ->
+        logger.warning("Gateway: ${error.javaClass.simpleName}: ${error.message}")
+    }
+
+    override val coroutineContext: CoroutineContext = supervisor + Dispatchers.Default + failures
 
     /**
      * The connect/pump/backoff loop. Reconnection is this coroutine going round
@@ -207,6 +213,7 @@ open class DiscordWebSocket(
             // reaching for it here can't strand us on a dead one.
             val url = resumeGatewayUrl ?: gatewayUrl
             var connected = false
+            var closeCode: Int? = null
             try {
                 logger.info("Connecting to Discord Gateway at $url")
                 val session = client.webSocketSession(url) {
@@ -233,6 +240,7 @@ open class DiscordWebSocket(
                     }
                 }
                 val reason = session.closeReason.await()
+                closeCode = reason?.code?.toInt()
                 logger.warning(
                     "Gateway closed with code: ${reason?.code}, reason: ${reason?.message}",
                 )
@@ -245,6 +253,16 @@ open class DiscordWebSocket(
             }
 
             if (closed) break
+
+            // 4003/4004 mean the token is not usable any more. Reconnecting with the same
+            // token only repeats the rejection, which looked like a presence that kept
+            // dropping and never came back; stop and leave the next sign-in to a fresh
+            // DiscordRPC instead of looping for the life of the service.
+            if (closeCode == 4003 || closeCode == 4004) {
+                logger.severe("Gateway: authentication rejected (close $closeCode); a fresh sign-in is needed")
+                closed = true
+                break
+            }
 
             // An attempt that died before it ever opened is evidence the resume
             // URL is stale as often as it is evidence the network is down, and
@@ -320,7 +338,7 @@ open class DiscordWebSocket(
     open fun Payload.handleDispatch() {
         when (this.t.toString()) {
             "READY" -> {
-                val ready = json.decodeFromJsonElement<Ready>(this.d!!)
+                val ready = this.d?.let { json.decodeFromJsonElement<Ready>(it) } ?: return
                 sessionId = ready.sessionId
                 resumeGatewayUrl = ready.resumeGatewayUrl + "/?v=9&encoding=json"
                 logger.info(
@@ -368,7 +386,8 @@ open class DiscordWebSocket(
     }
 
     private suspend fun Payload.handleHello() {
-        heartbeatInterval = json.decodeFromJsonElement<Heartbeat>(this.d!!).heartbeatInterval
+        val data = this.d ?: return
+        heartbeatInterval = json.decodeFromJsonElement<Heartbeat>(data).heartbeatInterval
         logger.info("Gateway: Setting heartbeatInterval=$heartbeatInterval")
         // Handshake first, then heartbeats — the order Discord's own client uses,
         // and not worth deviating from. A gateway that answers the handshake with
@@ -479,8 +498,16 @@ open class DiscordWebSocket(
         } else {
             logger.info("Gateway sending payload: $payload")
         }
-        socket.send(Frame.Text(payload))
-        return true
+        // A socket that has just dropped throws its close cause at the next write.
+        return try {
+            socket.send(Frame.Text(payload))
+            true
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (e: Exception) {
+            logger.warning("Gateway: send failed: ${e.message}")
+            false
+        }
     }
 
     fun close() {

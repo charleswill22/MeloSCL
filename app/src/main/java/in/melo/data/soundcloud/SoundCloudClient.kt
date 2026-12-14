@@ -11,6 +11,7 @@ package `in`.melo.data.soundcloud
 import android.content.Context
 import androidx.core.content.edit
 import `in`.melo.data.NetworkMonitor
+import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -29,6 +30,7 @@ class SoundCloudFailure(message: String, val httpCode: Int = 0) : IOException(me
 object SoundCloudClient {
     const val BASE_URL = "https://soundcloud.com"
     const val MOBILE_BASE_URL = "https://m.soundcloud.com"
+    const val SECURE_OAUTH_TOKEN_URL = "https://secure.soundcloud.com/oauth/token"
     const val API_V2 = "https://api-v2.soundcloud.com"
     const val USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -63,6 +65,7 @@ object SoundCloudClient {
     @Volatile
     private var lastMobileRefreshAtMs: Long = 0L
     private val refreshLock = Any()
+    private val tokenRefreshLock = Any()
 
     internal val http: OkHttpClient = OkHttpClient.Builder()
         .addInterceptor { chain ->
@@ -380,12 +383,72 @@ object SoundCloudClient {
         }
 
         if (code == 401 && !oauthToken.isNullOrBlank()) {
+            // Try silent OAuth 2.1 refresh using the stored `oauth_refresh_token` before signing out.
+            val refreshedToken = refreshOAuthToken(oauthToken)
+            if (!refreshedToken.isNullOrBlank()) {
+                val (retryCode, retryBody) = executeOnce(method, urlWithoutCid, refreshedToken, bodyJson, primaryProfile())
+                if (retryCode in 200..299) return retryBody
+                code = retryCode
+                body = retryBody
+            }
+        }
+
+        if (code == 401 && !oauthToken.isNullOrBlank()) {
             throw SoundCloudAuthRequired("SoundCloud session expired (HTTP 401).")
         }
         val snippet = body.trim().replace(Regex("\\s+"), " ").take(120)
         val detail = if (snippet.isNotEmpty()) " ($snippet)" else ""
         throw SoundCloudFailure("SoundCloud API HTTP $code on $urlWithoutCid$detail", code)
     }
+
+    /**
+     * Exchanges the stored `oauth_refresh_token` at `secure.soundcloud.com/oauth/token`
+     * for a fresh `access_token` + rotated `refresh_token`, coalesced across concurrent 401s.
+     */
+    internal fun refreshOAuthToken(failedAccessToken: String): String? = synchronized(tokenRefreshLock) {
+        val current = SoundCloudAccount.currentToken()
+        if (!current.isNullOrBlank() && current != failedAccessToken) {
+            return current
+        }
+        val refreshTok = SoundCloudAccount.currentRefreshToken() ?: return null
+        val clientIds = buildList {
+            runCatching { cachedMobileClientId ?: coalescedRefreshMobileClientId(null) }.getOrNull()?.let(::add)
+            runCatching { cachedClientId ?: coalescedRefreshClientId(null) }.getOrNull()?.let { if (it !in this) add(it) }
+        }
+        for (cid in clientIds) {
+            val form = FormBody.Builder()
+                .add("client_id", cid)
+                .add("grant_type", "refresh_token")
+                .add("refresh_token", refreshTok)
+                .build()
+            val req = Request.Builder()
+                .url(SECURE_OAUTH_TOKEN_URL)
+                .header("User-Agent", MOBILE_USER_AGENT)
+                .header("Accept", "application/json")
+                .header("Origin", MOBILE_BASE_URL)
+                .header("Referer", "$MOBILE_BASE_URL/")
+                .post(form)
+                .build()
+            val parsed = runCatching {
+                http.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    parseRefreshTokenResponse(resp.body.string())
+                }
+            }.getOrNull()
+            if (parsed != null) {
+                SoundCloudAccount.updateActiveTokens(parsed.first, parsed.second)
+                return parsed.first
+            }
+        }
+        null
+    }
+
+    internal fun parseRefreshTokenResponse(json: String): Pair<String, String?>? = runCatching {
+        val obj = JSONObject(json)
+        val access = SoundCloudAccount.normalizeOAuthToken(obj.optString("access_token")) ?: return null
+        val refresh = obj.optString("refresh_token").takeIf { it.isNotBlank() && it != "null" }
+        access to refresh
+    }.getOrNull()
 
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 

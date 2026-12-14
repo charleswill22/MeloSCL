@@ -88,6 +88,7 @@ class MeloPlaybackService : MediaLibraryService() {
     private var discord: DiscordPresence? = null
     private var scrobbling: Scrobbling? = null
     private var upgrader: LosslessUpgrader? = null
+    private var together: `in`.melo.together.TogetherSync? = null
     // A failure in one of the service's side tasks (read-ahead, recovery, routing) is reported and
     // dropped: it must never take the player, and the music, down with it.
     private val effectsScope = kotlinx.coroutines.CoroutineScope(
@@ -262,7 +263,7 @@ class MeloPlaybackService : MediaLibraryService() {
         applyPreload(SettingsStore.get(this).settings.value.preloadUpcomingTracks)
         deck.addAnalyticsListener(PlaybackDiagnostics)
         deck.addAnalyticsListener(outputListener)
-        deck.addAnalyticsListener(AudioPipelineTracker(player).also { it.start(); pipelineTracker = it })
+        deck.addAnalyticsListener(AudioPipelineTracker(this, player).also { it.start(); pipelineTracker = it })
         audioManager?.registerAudioDeviceCallback(outputDeviceCallback, null)
         applyOutputRoute()
         bluetoothTracker.start()
@@ -282,6 +283,21 @@ class MeloPlaybackService : MediaLibraryService() {
         behavior = PlaybackBehavior(this, player).also { it.start() }
         discord = DiscordPresence(this, player, effectsScope).also { it.start() }
         scrobbling = Scrobbling(this, player, effectsScope).also { it.start() }
+        // A Spotify track's YouTube match is known only once it plays, so READY is listened to as well.
+        // A skip or a track running into the next keeps playing throughout: the transition is heard too.
+        player.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                if (player.isPlaying) `in`.melo.data.muzo.MuzoCatalogue.played(this@MeloPlaybackService, mediaItem?.mediaId)
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) `in`.melo.data.muzo.MuzoCatalogue.played(this@MeloPlaybackService, player.currentMediaItem?.mediaId)
+            }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == androidx.media3.common.Player.STATE_READY && player.isPlaying) {
+                    `in`.melo.data.muzo.MuzoCatalogue.played(this@MeloPlaybackService, player.currentMediaItem?.mediaId)
+                }
+            }
+        })
         upgrader = LosslessUpgrader(
             this, player, effectsScope,
             audioFormat = { this.player?.audioFormat },
@@ -314,8 +330,13 @@ class MeloPlaybackService : MediaLibraryService() {
         }
         val intent = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        // Before the session: Auto must see the last track prepared (not IDLE / "tap to open").
+        seedLastQueueIfEmpty(this, player)
         val car = AutoLibrary(this, effectsScope)
         mediaSession = MediaLibrarySession.Builder(this, player, car).setSessionActivity(intent).build().also(car::attach)
+        // A Together room follows or publishes this player for as long as the service runs.
+        `in`.melo.together.Together.init(this)
+        together = `in`.melo.together.TogetherSync(this, effectsScope) { facade }.also { it.start() }
         // The home-screen widgets and the Quick Settings tile draw what the player last did.
         player.addListener(object : androidx.media3.common.Player.Listener {
             override fun onEvents(player: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) {
@@ -470,11 +491,11 @@ class MeloPlaybackService : MediaLibraryService() {
     }
 
     /**
-     * Moves the session onto the deck the blend has just started the next track on: no seek, no
-     * re-buffer. The facade reports it as the queue moving on by itself, so everything listening
-     * to the session books it as an ordinary track change.
+     * Moves the session onto the deck that already holds the next track: no seek, no re-buffer.
+     * [HandoffKind.AUTO] is reported as the queue advancing by itself; [HandoffKind.SKIP] as a
+     * seek-like Next so sleep-timer song counts are not burned.
      */
-    private fun adoptPlayer(outgoing: ExoPlayer, incoming: ExoPlayer) {
+    private fun adoptPlayer(outgoing: ExoPlayer, incoming: ExoPlayer, kind: HandoffKind) {
         val controller = crossfade ?: return
         setSessionOwner(outgoing, owns = false)
         setSessionOwner(incoming, owns = true)
@@ -490,7 +511,7 @@ class MeloPlaybackService : MediaLibraryService() {
         incoming.addAnalyticsListener(outputListener)
         pipelineTracker?.let { incoming.addAnalyticsListener(it) }
         incoming.pauseAtEndOfMediaItems = SleepTimer.songsLeft.value == 1
-        facade?.switchTo(MixSessionPlayer(incoming, controller), autoTransition = true)
+        facade?.switchTo(MixSessionPlayer(incoming, controller), kind)
         pipelineTracker?.follow()
         updateNormalization()
     }
@@ -745,7 +766,7 @@ class MeloPlaybackService : MediaLibraryService() {
             effectsScope,
             active = { requireNotNull(player) },
             standby = { requireNotNull(spare) },
-            onHandoff = ::adoptPlayer,
+            onHandoff = { outgoing, incoming, kind -> adoptPlayer(outgoing, incoming, kind) },
             analysisFor = { item -> tracks.analysisFor(item.mediaId) },
             requestAnalysis = { item, durationMs ->
                 item.localConfiguration?.uri?.let { uri -> tracks.request(item.mediaId, uri, durationMs / 1000.0) }
@@ -800,7 +821,20 @@ class MeloPlaybackService : MediaLibraryService() {
             },
             loudnessGain = { id -> loudnessGains[id] ?: 1f },
             onMixPositionJump = { wrapped -> (facade?.current as? MixSessionPlayer)?.announceMixPosition(wrapped) },
+            skipWarmEnabled = { SettingsStore.get(this).settings.value.preloadUpcomingTracks },
+            playsFromDevice = ::playsFromDevice,
         )
+    }
+
+    /** True when [item] plays without opening a stream: a device file, a download or a complete recent-cache copy. */
+    private fun playsFromDevice(item: androidx.media3.common.MediaItem): Boolean {
+        val uri = item.localConfiguration?.uri ?: return false
+        if (`in`.melo.data.addons.AddonUris.parse(uri) != null) return false
+        if (uri.scheme != YouTubeUris.SCHEME) return true
+        // These play through an add-on stream even when YouTube's copy is cached.
+        if (LosslessUpgrade.isMarked(uri)) return false
+        if (`in`.melo.data.NetworkMonitor.online.value && `in`.melo.data.addons.AddonResolver.directStreamActive()) return false
+        return runCatching { AudioCache.isAvailableOffline(this, item.mediaId) }.getOrDefault(false)
     }
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaSession
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -820,6 +854,7 @@ class MeloPlaybackService : MediaLibraryService() {
         discord?.close(); discord = null
         scrobbling?.close(); scrobbling = null
         upgrader?.close(); upgrader = null
+        together?.stop(); together = null
         effectsScope.cancel()
         outputReconfigureJob = null
         audioManager?.unregisterAudioDeviceCallback(outputDeviceCallback)

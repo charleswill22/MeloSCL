@@ -108,13 +108,42 @@ class VocalTracker(
     @Volatile private var sessionThreads = 0
     private val lock = Any()
 
+    /** Sessions replaced or released while an inference still ran on them; closed once none does. */
+    private val retired = ArrayList<OrtSession>()
+    private var users = 0
+
+    /**
+     * Runs [block] on the session, which stays open until it returns. Closing a session under a
+     * running inference (the performance mode changed, or playback stopped) frees what the
+     * native side is still using, and that ends the process.
+     */
+    private fun <T> withSession(block: (OrtSession) -> T): T? {
+        val active = synchronized(lock) { session()?.also { users++ } } ?: return null
+        try {
+            return block(active)
+        } finally {
+            synchronized(lock) {
+                users--
+                closeRetired()
+            }
+        }
+    }
+
+    /** Called holding [lock]. */
+    private fun closeRetired() {
+        if (users > 0) return
+        retired.forEach { runCatching { it.close() } }
+        retired.clear()
+    }
+
     private fun session(): OrtSession? {
         val threads = inferenceThreads()
         session?.takeIf { sessionThreads == threads }?.let { return it }
         synchronized(lock) {
             session?.takeIf { sessionThreads == threads }?.let { return it }
-            runCatching { session?.close() }
+            session?.let(retired::add)
             session = null
+            closeRetired()
             return runCatching {
                 val path = File(modelPath()).absolutePath
                 // Same fallback as BeatTracker, for the same reduced Android runtime.
@@ -163,44 +192,44 @@ class VocalTracker(
             AnalysisLog.warn("Window of ${spectrogram.frames} frames exceeds the model's $FIXED_FRAMES")
             return null
         }
-        val active = session() ?: return null
+        return withSession { active ->
+            runCatching {
+                val bins = spectrogram.bins
+                // Direct, and sized for the model rather than for the input, so the
+                // ~16MB of mix never lands on the Java heap and ORT reads it where it
+                // lies instead of copying it into native memory. Both matter: this
+                // runs on devices whose whole Java heap is 256MB, and the two copies
+                // this replaces were together enough to end the process.
+                val backing = ByteBuffer
+                    .allocateDirect(VocalSpectrogram.CHANNELS * bins * FIXED_FRAMES * Float.SIZE_BYTES)
+                    .order(ByteOrder.nativeOrder())
+                fillFixedFrames(backing.asFloatBuffer(), spectrogram.values, bins, spectrogram.frames)
+                val environment = OrtEnvironment.getEnvironment()
+                val shape = longArrayOf(1, VocalSpectrogram.CHANNELS.toLong(), bins.toLong(), FIXED_FRAMES.toLong())
 
-        return runCatching {
-            val bins = spectrogram.bins
-            // Direct, and sized for the model rather than for the input, so the
-            // ~16MB of mix never lands on the Java heap and ORT reads it where it
-            // lies instead of copying it into native memory. Both matter: this
-            // runs on devices whose whole Java heap is 256MB, and the two copies
-            // this replaces were together enough to end the process.
-            val backing = ByteBuffer
-                .allocateDirect(VocalSpectrogram.CHANNELS * bins * FIXED_FRAMES * Float.SIZE_BYTES)
-                .order(ByteOrder.nativeOrder())
-            fillFixedFrames(backing.asFloatBuffer(), spectrogram.values, bins, spectrogram.frames)
-            val environment = OrtEnvironment.getEnvironment()
-            val shape = longArrayOf(1, VocalSpectrogram.CHANNELS.toLong(), bins.toLong(), FIXED_FRAMES.toLong())
-
-            // A fresh view per reader rather than rewinding one: FloatBuffer's own
-            // rewind() and position(int) are Java 9 covariant overrides that
-            // Android's FloatBuffer does not declare, so they compile against the
-            // current SDK and throw NoSuchMethodError on the API 28 devices this
-            // has to run on. asFloatBuffer() hands back a view at position 0 and
-            // has been there since API 1.
-            OnnxTensor.createTensor(environment, backing.asFloatBuffer(), shape).use { tensor ->
-                active.run(mapOf(active.inputNames.first() to tensor)).use { outputs ->
-                    // The output tensor's buffer, not `outputs.get(0).value`: that
-                    // property boxes this [1, 2, bins, FIXED_FRAMES] result into
-                    // one FloatArray per bin per channel — 4098 objects and ~16MB
-                    // per call — when the only thing read from it is a band
-                    // average.
-                    val target = (outputs.get(0) as OnnxTensor).floatBuffer
-                    val curve = reduceToBandCurve(backing.asFloatBuffer(), target, bins, spectrogram.frames)
-                    AnalysisLog.warn("vocal mask ${spectrogram.frames} frames in " +
-                            "${System.currentTimeMillis() - started}ms",
-                    )
-                    curve
+                // A fresh view per reader rather than rewinding one: FloatBuffer's own
+                // rewind() and position(int) are Java 9 covariant overrides that
+                // Android's FloatBuffer does not declare, so they compile against the
+                // current SDK and throw NoSuchMethodError on the API 28 devices this
+                // has to run on. asFloatBuffer() hands back a view at position 0 and
+                // has been there since API 1.
+                OnnxTensor.createTensor(environment, backing.asFloatBuffer(), shape).use { tensor ->
+                    active.run(mapOf(active.inputNames.first() to tensor)).use { outputs ->
+                        // The output tensor's buffer, not `outputs.get(0).value`: that
+                        // property boxes this [1, 2, bins, FIXED_FRAMES] result into
+                        // one FloatArray per bin per channel — 4098 objects and ~16MB
+                        // per call — when the only thing read from it is a band
+                        // average.
+                        val target = (outputs.get(0) as OnnxTensor).floatBuffer
+                        val curve = reduceToBandCurve(backing.asFloatBuffer(), target, bins, spectrogram.frames)
+                        AnalysisLog.warn("vocal mask ${spectrogram.frames} frames in " +
+                                "${System.currentTimeMillis() - started}ms",
+                        )
+                        curve
+                    }
                 }
-            }
-        }.onFailure { AnalysisLog.warn("Vocal inference failed", it) }.getOrNull()
+            }.onFailure { AnalysisLog.warn("Vocal inference failed", it) }.getOrNull()
+        }
     }
 
     /**
@@ -271,9 +300,10 @@ class VocalTracker(
 
     fun release() {
         synchronized(lock) {
-            runCatching { session?.close() }
+            session?.let(retired::add)
             session = null
             sessionThreads = 0
+            closeRetired()
         }
     }
 

@@ -132,7 +132,8 @@ internal class AppUpdater private constructor(context: Context) {
     }
 
     private fun fetchRawManifest(): GitHubRelease? = runCatching {
-        val text = fetchJson(GitHubRelease.RAW_MANIFEST) ?: return null
+        val url = "${GitHubRelease.RAW_MANIFEST}?t=${System.currentTimeMillis() / 60_000L}"
+        val text = fetchJson(url) ?: return null
         GitHubRelease.parse(text)
     }.getOrNull()
 

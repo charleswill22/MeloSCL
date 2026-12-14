@@ -134,6 +134,7 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                         derivedStateOf { playerContentExpansionFraction.value < 0.01f }
                     }
                     val miniSettings by playerViewModel.settings.collectAsStateWithLifecycle()
+                    `in`.melo.sharedui.theme.PageChromeTheme {
                     MiniPlayerContentInternal(
                         song = currentSongNonNull,
                         coverMix = miniSettings.albumCoverMix,
@@ -147,6 +148,7 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                         canScroll = isMiniPlayerVisible && infrequentPlayerState.isPlaying,
                         modifier = Modifier.fillMaxSize()
                     )
+                    }
                 }
             }
         }
@@ -231,8 +233,10 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                     val onSeek = remember(playerViewModel) { playerViewModel::seekTo }
                     val onNext = remember(playerViewModel) { playerViewModel::nextSong }
                     val onPrevious = remember(playerViewModel) { playerViewModel::previousSong }
-                    val onCollapse = remember(playerViewModel) {
-                        { playerViewModel.collapsePlayerSheet() }
+                    // In the side pane the button grows the player over the pages and back.
+                    val dockedPlayer = LocalDockedPlayer.current
+                    val onCollapse = remember(playerViewModel, dockedPlayer) {
+                        dockedPlayer?.toggleFullScreen ?: { playerViewModel.collapsePlayerSheet() }
                     }
                     val onShuffleToggle = remember(playerViewModel) {
                         { playerViewModel.toggleShuffle() }

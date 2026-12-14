@@ -12,6 +12,8 @@ package `in`.melo.ui.glass.backdrop.effects
 import androidx.annotation.FloatRange
 import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
 import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.fastCoerceAtLeast
 import androidx.compose.ui.util.fastCoerceAtMost
@@ -20,6 +22,11 @@ import `in`.melo.ui.glass.backdrop.internal.RoundedRectRefractionShaderString
 import `in`.melo.ui.glass.backdrop.internal.RoundedRectRefractionWithDispersionShaderString
 import `in`.melo.ui.glass.backdrop.internal.RuntimeShaderEffect
 import `in`.melo.ui.glass.backdrop.isRuntimeShaderSupported
+
+/** Implemented by custom rounded shapes (such as the mini player capsule) so [lens] can trace their radii. */
+interface LensCornerRadiiProvider {
+    fun lensCornerRadiiPx(size: Size, layoutDirection: LayoutDirection, density: Density): FloatArray
+}
 
 fun BackdropEffectScope.lens(
     @FloatRange(from = 0.0) refractionHeight: Float,
@@ -111,6 +118,18 @@ private val BackdropEffectScope.cornerRadii: FloatArray?
                 topRight.fastCoerceAtMost(maxRadius),
                 bottomRight.fastCoerceAtMost(maxRadius),
                 bottomLeft.fastCoerceAtMost(maxRadius)
+            )
+        }
+
+        is LensCornerRadiiProvider -> {
+            val size = size
+            val maxRadius = size.minDimension / 2f
+            val radii = shape.lensCornerRadiiPx(size, layoutDirection, this)
+            floatArrayOf(
+                radii[0].fastCoerceAtMost(maxRadius),
+                radii[1].fastCoerceAtMost(maxRadius),
+                radii[2].fastCoerceAtMost(maxRadius),
+                radii[3].fastCoerceAtMost(maxRadius)
             )
         }
 

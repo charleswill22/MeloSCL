@@ -33,6 +33,7 @@ import `in`.melo.data.ListeningHistoryStore
 import `in`.melo.data.LocalPlaylistStore
 import `in`.melo.data.Music
 import `in`.melo.data.MusicKind
+import `in`.melo.data.PendingFavorites
 import `in`.melo.data.decodePins
 import `in`.melo.data.encodePins
 import `in`.melo.data.isLocalPlaylist
@@ -178,13 +179,22 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
         .setDisplayName(context.getString(name))
         .build()
 
-    /** Songs from YouTube Music, SoundCloud (signed in) and the device; Spotify songs through the app's account. */
+    /** YouTube Music, SoundCloud, device files and Spotify tracks; heart stays visible with the phone UI closed. */
     private fun canLike(track: Music) = track.isYouTubeTrack || track.isLocalTrack ||
-        (track.id.startsWith(`in`.melo.data.soundcloud.SC_TRACK_PREFIX) && `in`.melo.data.soundcloud.SoundCloudAccount.signedIn) ||
-        (AutoBridge.toggleFavorite != null && track.id.startsWith("spotify:track:"))
+        track.id.startsWith(`in`.melo.data.soundcloud.SC_TRACK_PREFIX) ||
+        track.id.startsWith("spotify:track:")
 
-    private fun isLiked(track: Music) = AutoBridge.isFavorite?.invoke(track.id)
-        ?: (deviceLikes().any { it.id == track.id } || soundCloudLikes().any { it.id == track.id })
+    private fun isLiked(track: Music): Boolean {
+        AutoBridge.isFavorite?.invoke(track.id)?.let { return it }
+        if (track.id.startsWith("spotify:track:")) {
+            val baseline = library()?.savedTrackUris?.contains(track.id) == true
+            return PendingFavorites.effectiveSaved(preferences, track.id, baseline)
+        }
+        if (track.id.startsWith(`in`.melo.data.soundcloud.SC_TRACK_PREFIX)) {
+            return soundCloudLikes().any { it.id == track.id }
+        }
+        return deviceLikes().any { it.id == track.id }
+    }
 
     private fun deviceLikes() = decodePins(preferences.getString(KEY_LIKES, null))
     private fun soundCloudLikes() = decodePins(preferences.getString(KEY_SOUNDCLOUD_LIKES, null))
@@ -201,13 +211,21 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
             val next = if (liked) listOf(track) + likes else likes.filterNot { it.id == track.id }
             preferences.edit().putString(KEY_SOUNDCLOUD_LIKES, encodePins(next)).apply()
             `in`.melo.data.soundcloud.SoundCloudLibrary.setTrackLiked(track, liked)
+            refreshButtons()
             return
         }
-        // The app is closed: the like is kept as the app keeps it, and YouTube Music hears of it.
+        if (track.id.startsWith("spotify:track:")) {
+            // Same pending queue MeloModel flushes to Spotify when the app opens.
+            PendingFavorites.toggle(preferences, track, currentlySaved = isLiked(track))
+            refreshButtons()
+            return
+        }
+        // YouTube Music / local: kept on the device, and YouTube Music hears of it when signed in.
         val likes = deviceLikes()
         val liked = likes.none { it.id == track.id }
         val next = if (liked) listOf(if (track.isLocalTrack) track else track.copy(mediaUri = null)) + likes else likes.filterNot { it.id == track.id }
         preferences.edit().putString(KEY_LIKES, encodePins(next)).apply()
+        refreshButtons()
         val videoId = track.youTubeVideoId ?: return
         if (!`in`.melo.data.youtube.YouTubeAccount.signedIn) return
         scope.launch(Dispatchers.IO) { runCatching { `in`.melo.data.youtube.YouTubeLibrary.like(videoId, liked) } }
@@ -328,6 +346,13 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
         val query = first?.requestMetadata?.searchQuery
         val (tracks, index) = when {
             query != null -> (if (query.isBlank()) recents() else search(query).tracks) to 0
+            first != null && mediaItems.size == 1 && first.mediaId.startsWith(SHUFFLE_PLAY_PREFIX) -> {
+                val parent = first.mediaId.removePrefix(SHUFFLE_PLAY_PREFIX)
+                val list = shown[parent] ?: tracksOf(parent)
+                CarQueue.ensureShuffleOn(context)
+                val at = list.indices.randomOrNull() ?: 0
+                list to at
+            }
             first != null && mediaItems.size == 1 -> decodeTrackId(first.mediaId)?.let { (parent, id) ->
                 val list = shown[parent] ?: tracksOf(parent)
                 list to list.indexOfFirst { it.id == id }.coerceAtLeast(0)
@@ -348,6 +373,12 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
             val query = item.requestMetadata.searchQuery
             val tracks = when {
                 query != null -> search(query).tracks.take(1)
+                item.mediaId.startsWith(SHUFFLE_PLAY_PREFIX) -> {
+                    val parent = item.mediaId.removePrefix(SHUFFLE_PLAY_PREFIX)
+                    CarQueue.ensureShuffleOn(context)
+                    val list = shown[parent] ?: tracksOf(parent)
+                    if (list.isEmpty()) emptyList() else listOf(list.random())
+                }
                 else -> decodeTrackId(item.mediaId)?.let { (parent, id) -> (shown[parent] ?: tracksOf(parent)).filter { it.id == id } }
                     ?: tracksOf(item.mediaId)
             }
@@ -364,8 +395,18 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
         ARTISTS -> library()?.artists.orEmpty().map { collectionItem(it) }.ifEmpty { listOf(note(R.string.auto_empty_artists)) }
         else -> {
             val downloaded = downloadedIds()
-            tracksOf(parentId).also { shown[parentId] = it }.map { trackItem(parentId, it, downloaded = it.id in downloaded) }
-                .ifEmpty { listOf(note(if (parentId == DOWNLOADS) R.string.auto_empty_downloads else R.string.auto_empty_list)) }
+            val tracks = tracksOf(parentId).also { shown[parentId] = it }
+            if (tracks.isEmpty()) {
+                listOf(note(if (parentId == DOWNLOADS) R.string.auto_empty_downloads else R.string.auto_empty_list))
+            } else {
+                val songs = tracks.map { trackItem(parentId, it, downloaded = it.id in downloaded) }
+                // Spotify-style row at the top of an opened playlist / album / artist / liked list.
+                if (parentId.startsWith(COLLECTION_PREFIX) || parentId == LIKED) {
+                    listOf(shufflePlayItem(parentId)) + songs
+                } else {
+                    songs
+                }
+            }
         }
     }
 
@@ -548,6 +589,18 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
         .setMediaMetadata(MediaMetadata.Builder().setTitle(title).setIsBrowsable(true).setIsPlayable(playable)
             .setArtworkUri(icon?.let(::resourceUri)).setMediaType(type).build()).build()
 
+    /** Playable leaf at the top of a browsed list: turns shuffle on and starts that list. */
+    private fun shufflePlayItem(parentId: String) = MediaItem.Builder().setMediaId(SHUFFLE_PLAY_PREFIX + parentId)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(context.getString(R.string.common_shuffle_play))
+                .setArtworkUri(resourceUri(R.drawable.ic_car_shuffle))
+                .setIsBrowsable(false)
+                .setIsPlayable(true)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+                .build(),
+        ).build()
+
     private fun collectionItem(item: Music, group: String? = null, single: Boolean = false): MediaItem {
         known[item.id] = item
         val type = when (item.kind) {
@@ -557,7 +610,8 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
         }
         return MediaItem.Builder().setMediaId(COLLECTION_PREFIX + item.id)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(item.title).setSubtitle(item.subtitle.ifBlank { null })
-                .setArtist(item.subtitle.ifBlank { null }).setArtworkUri(artwork(item)).setIsBrowsable(true).setIsPlayable(true)
+                // Browsable only: like Spotify, a tap opens the track list instead of playing at once.
+                .setArtist(item.subtitle.ifBlank { null }).setArtworkUri(artwork(item)).setIsBrowsable(true).setIsPlayable(false)
                 .setMediaType(type).setExtras(itemExtras(group, if (single) STYLE_GRID else null, downloaded = false)).build()).build()
     }
 
@@ -619,6 +673,7 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
         const val COLLECTION_PREFIX = "auto:c:"
         const val SEARCH_PREFIX = "auto:s:"
         const val HOME_SHELF_PREFIX = "auto:h:"
+        const val SHUFFLE_PLAY_PREFIX = "auto:shuffle:"
         /** Between the list a track was shown in and the track: never part of either id. */
         private const val SEPARATOR = '\u001F'
         private const val LIST_LIMIT = 200

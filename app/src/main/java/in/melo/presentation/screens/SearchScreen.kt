@@ -124,13 +124,14 @@ fun SearchScreen(
     var filter by rememberSaveable { mutableStateOf(SearchFilterType.ALL) }
     var selected by remember { mutableStateOf<Song?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
+    val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     val statusBarTopInset = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
     val colorScheme = MaterialTheme.colorScheme
     val appSettings by ui.settings.collectAsStateWithLifecycle()
     val showSources = appSettings.showSearchSources
     val searchSources = remember(discovery.spotifyEnabled, discovery.addonsEnabled) {
         SearchSource.entries.filter {
-            (it != SearchSource.Spotify || discovery.spotifyEnabled) && (it != SearchSource.Addons || discovery.addonsEnabled)
+            it != SearchSource.Local && (it != SearchSource.Spotify || discovery.spotifyEnabled) && (it != SearchSource.Addons || discovery.addonsEnabled)
         }
     }
     val activeSourceIndex = searchSources.indexOf(discovery.activeSource).coerceAtLeast(0)
@@ -140,7 +141,22 @@ fun SearchScreen(
         val kind = filter.kind()
         discovery.results.filter { kind == null || it.kind == kind }
     }
-    val listState = rememberLazyListState()
+    // A new search, another source or another filter starts from the top. A list follows its first
+    // visible row by key, so a state that is kept would carry the view to wherever that row landed.
+    val listState = androidx.compose.runtime.saveable.rememberSaveable(
+        discovery.query, discovery.activeSource, filter, saver = androidx.compose.foundation.lazy.LazyListState.Saver,
+    ) { androidx.compose.foundation.lazy.LazyListState() }
+    LaunchedEffect(Unit) {
+        SearchFocus.requests.collect {
+            SearchFocus.consume()
+            // The field sits above the results, so it needs no scrolling to; it may not be
+            // attached on the frame the page opens, so the focus is tried over a few frames.
+            for (attempt in 0 until 10) {
+                androidx.compose.runtime.withFrameNanos {}
+                if (runCatching { searchFocus.requestFocus() }.isSuccess) { keyboard?.show(); break }
+            }
+        }
+    }
     val open: (Music) -> Unit = {
         ui.rememberSearchResult(it)
         navController.openMusic(ui, it)
@@ -170,20 +186,22 @@ fun SearchScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                `in`.melo.presentation.components.MeloSearchField(
+                `in`.melo.sharedui.components.SearchField(
                     query = searchQuery,
                     onQueryChange = {
                         searchQuery = it
                         model.search(it)
                     },
-                    onSearch = { query ->
-                        model.search(query, false)
+                    onSubmit = {
+                        model.search(searchQuery, false)
                         keyboard?.hide()
                     },
                     placeholder = stringResource(R.string.search_placeholder),
-                    clearDescription = stringResource(R.string.search_cd_clear_search_query),
-                    searchIconDescription = stringResource(R.string.search_cd_search_icon),
+                    focusRequester = searchFocus,
                     modifier = Modifier.weight(1f),
+                    shape = MeloLayout.PillShape,
+                    height = `in`.melo.presentation.components.SearchFieldHeight,
+                    surface = `in`.melo.presentation.components.searchFieldSurface(),
                 )
                 IconButton(
                     modifier = Modifier.size(MeloLayout.ControlVisual),
@@ -307,7 +325,9 @@ fun SearchScreen(
                             ) {
                                 // "All": one list, most relevant first, kinds and sources mixed, as Spotify's own search.
                                 // A kind filter: that kind only, in the same order.
-                                items(results, key = { "${it.kind}-${it.id}" }, contentType = { it.kind }) { item ->
+                                // No keys: results of a search arrive from several sources and re-rank, and a list that is
+                                // at the top must stay there when they do, not follow the row it was showing.
+                                items(results, contentType = { it.kind }) { item ->
                                     when (item.kind) {
                                         MusicKind.Track -> {
                                             val song = item.toSong(item.id in saved)
@@ -446,4 +466,16 @@ private fun SearchSource.tint(): Color = when (this) {
     SearchSource.SoundCloud -> Color(0xFFFF5500)
     SearchSource.Local -> MaterialTheme.colorScheme.onSurfaceVariant
     SearchSource.Addons -> MaterialTheme.colorScheme.tertiary
+}
+
+/** Asks the search screen to put the cursor in its field: a tap on the open Search tab, or a hold on it. */
+object SearchFocus {
+    // Replayed once, so a request made while the page is still opening is picked up when it lands.
+    private val pending = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(replay = 1, extraBufferCapacity = 1)
+    val requests: kotlinx.coroutines.flow.SharedFlow<Unit> get() = pending
+
+    fun request() { pending.tryEmit(Unit) }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    internal fun consume() = pending.resetReplayCache()
 }

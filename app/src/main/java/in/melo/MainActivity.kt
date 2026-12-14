@@ -48,12 +48,11 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Android 12 and up: keeps the system splash up until the M has risen
-     * (drawable/splash_logo), then opens it into the app with [MeloLaunchIris]. With
-     * animations off it fades, at once. Held by holding back the
-     * first frame. A rotation or a restored activity has nothing to wait for.
+     * Android 12 and up: the system splash opens into the app with [MeloLaunchIris] as soon
+     * as the first frame is ready, wherever the rising M (drawable/splash_logo) has got to.
+     * With animations off it fades, at once.
      */
-    private fun holdSplashForMark(savedInstanceState: Bundle?) {
+    private fun openSplashIntoApp() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             // Android 8 to 11: the starting window was the M on black (drawable/
             // launch_background). Plain black again once the app draws, so it never shows through.
@@ -75,32 +74,30 @@ class MainActivity : ComponentActivity() {
                 `in`.melo.ui.launch.MeloLaunchIris(this).runOver(decor, view.iconView) { view.remove() }
             }
         }
-        if (savedInstanceState != null || !animate) return
-        val createdAt = android.os.SystemClock.uptimeMillis()
-        val content = findViewById<android.view.View>(android.R.id.content)
-        content.viewTreeObserver.addOnPreDrawListener(
-            object : android.view.ViewTreeObserver.OnPreDrawListener {
-                override fun onPreDraw(): Boolean {
-                    val held = android.os.SystemClock.uptimeMillis() - createdAt
-                    if (held < `in`.melo.ui.launch.LaunchSplash.ANIMATION_MS) return false
-                    content.viewTreeObserver.removeOnPreDrawListener(this)
-                    return true
-                }
-            },
-        )
+    }
+
+    // Lays out as if a foldable were half open, for testing the tabletop player on a device
+    // without a hinge: adb shell am start -n in.melo/.MainActivity --ez in.melo.debug.FAKE_FOLD true
+    private val fakeFold = MutableStateFlow(false)
+
+    private fun readFakeFold(intent: Intent?) {
+        if (intent?.hasExtra(EXTRA_FAKE_FOLD) == true) fakeFold.value = intent.getBooleanExtra(EXTRA_FAKE_FOLD, false)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        pendingSharedLink.value = sharedSpotifyLink(intent)
+        readFakeFold(intent)
+        // A room invite (a link, or a tap on a phone sharing its room) is Together's, not a Spotify link.
+        if (!`in`.melo.together.TogetherInvite.consume(intent)) pendingSharedLink.value = sharedSpotifyLink(intent)
         `in`.melo.widget.PlayerDeepLink.handle(intent)
         enableEdgeToEdge()
-        holdSplashForMark(savedInstanceState)
+        openSplashIntoApp()
         setContent {
             val model: MeloModel = viewModel()
             val sharedLink by pendingSharedLink.collectAsStateWithLifecycle()
             val settings by model.ui.settings.collectAsStateWithLifecycle()
             val downloads by model.ui.downloadCollections.collectAsStateWithLifecycle()
+            val fakeTabletop by fakeFold.collectAsStateWithLifecycle()
             val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
             // Asked once, at first launch, so local files are in the library right away.
             val media = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -150,6 +147,11 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 CompositionLocalProvider(
+                    `in`.melo.sharedui.theme.LocalSurfaceStyle provides when (`in`.melo.ui.glass.MeloSurfaceStyle.of(settings.surfaceStyle)) {
+                        `in`.melo.ui.glass.MeloSurfaceStyle.GLASS -> `in`.melo.sharedui.theme.SurfaceStyle.LiquidGlass
+                        `in`.melo.ui.glass.MeloSurfaceStyle.FROST -> `in`.melo.sharedui.theme.SurfaceStyle.Frost
+                        `in`.melo.ui.glass.MeloSurfaceStyle.SOLID -> `in`.melo.sharedui.theme.SurfaceStyle.Solid
+                    },
                     LocalShowScrollbar provides settings.showScrollbar, LocalTrackQuality provides quality,
                     `in`.melo.presentation.components.LocalCompactLists provides settings.compactLists,
                     `in`.melo.presentation.components.LocalSourceBadges provides settings.showSourceBadges,
@@ -163,17 +165,48 @@ class MainActivity : ComponentActivity() {
                         darkness = settings.glassTintDarkness,
                     ),
                 ) {
-                    MeloMain(model, sharedLink) { pendingSharedLink.value = null }
-                    `in`.melo.update.UpdatePrompt()
+                    `in`.melo.sharedui.adaptive.ProvideWindowLayout(fakeTabletop) {
+                        MeloMain(model, sharedLink) { pendingSharedLink.value = null }
+                        `in`.melo.update.UpdatePrompt()
+                    }
                 }
             }
         }
     }
 
+    // Hardware keyboard shortcuts (see playbackShortcut). Compose takes every key it is handed,
+    // even ones it does nothing with, so they are caught before the screen sees them: but only
+    // while no text field is taking typing, so Space still types in search.
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val shortcut = `in`.melo.presentation.utils.playbackShortcut(
+            event.keyCode, event.isCtrlPressed, event.isAltPressed, event.isShiftPressed, event.isMetaPressed,
+        ) ?: return super.dispatchKeyEvent(event)
+        val typing = getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.isAcceptingText == true
+        val player = androidx.lifecycle.ViewModelProvider(this)[MeloModel::class.java].ui
+        if (typing || player.stablePlayerState.value.currentSong == null) return super.dispatchKeyEvent(event)
+        // Held arrows keep seeking; a held Space toggles once. The key's release is swallowed too.
+        val acts = event.action == android.view.KeyEvent.ACTION_DOWN &&
+            (event.repeatCount == 0 || shortcut != `in`.melo.presentation.utils.PlaybackShortcut.PlayPause)
+        if (acts) {
+            val position = player.currentPlaybackPosition.value
+            when (shortcut) {
+                `in`.melo.presentation.utils.PlaybackShortcut.PlayPause -> player.playPause()
+                `in`.melo.presentation.utils.PlaybackShortcut.SeekBack ->
+                    player.seekTo((position - `in`.melo.presentation.utils.SHORTCUT_SEEK_MS).coerceAtLeast(0))
+                `in`.melo.presentation.utils.PlaybackShortcut.SeekForward ->
+                    player.seekTo(position + `in`.melo.presentation.utils.SHORTCUT_SEEK_MS)
+                `in`.melo.presentation.utils.PlaybackShortcut.Previous -> player.previousSong()
+                `in`.melo.presentation.utils.PlaybackShortcut.Next -> player.nextSong()
+            }
+        }
+        return true
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        pendingSharedLink.value = sharedSpotifyLink(intent)
+        readFakeFold(intent)
+        if (!`in`.melo.together.TogetherInvite.consume(intent)) pendingSharedLink.value = sharedSpotifyLink(intent)
         `in`.melo.widget.PlayerDeepLink.handle(intent)
     }
 
@@ -181,5 +214,9 @@ class MainActivity : ComponentActivity() {
         Intent.ACTION_VIEW -> intent.dataString
         Intent.ACTION_SEND -> intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() ?: intent.dataString
         else -> null
+    }
+
+    private companion object {
+        const val EXTRA_FAKE_FOLD = "in.melo.debug.FAKE_FOLD"
     }
 }

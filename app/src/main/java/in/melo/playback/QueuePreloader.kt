@@ -224,6 +224,7 @@ internal class PlaybackRecovery(
 
     override fun onPlayerError(error: PlaybackException) {
         retry?.cancel()
+        if (player.playWhenReady && rescueElsewhere(error)) return
         permanentYouTubeFailure(error)?.let { failure -> if (player.playWhenReady) { skipUnplayable(failure); return } }
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastFailureAt > STABLE_PLAYBACK_MS) attempts = 0
@@ -249,6 +250,27 @@ internal class PlaybackRecovery(
     private var skippedInARow = 0
 
     /**
+     * Asks every other source for a track YouTube Music would not play, once per queue item:
+     * see [YouTubeRescue]. Not for a decoder fault or while offline, and not when the add-ons
+     * were already asked first because Direct Source Stream is on.
+     */
+    private fun rescueElsewhere(error: PlaybackException): Boolean {
+        if (!NetworkMonitor.online.value || AudioOutputPolicy.isDecoderFailure(error)) return false
+        val item = player.currentMediaItem ?: return false
+        val uri = item.localConfiguration?.uri ?: return false
+        if (!YouTubeUris.isYouTube(uri) || LosslessUpgrade.isMarked(uri) || YouTubeRescue.isMarked(uri)) return false
+        if (`in`.melo.data.addons.AddonResolver.directStreamActive() || !`in`.melo.data.addons.AddonResolver.anySource()) return false
+        val index = player.currentMediaItemIndex
+        val position = player.currentPosition
+        `in`.melo.data.diagnostics.DiagnosticLog.record("rescue", "YouTube refused ${error.errorCodeName}; asking add-ons")
+        android.util.Log.i("MeloRecovery", "YouTube refused '${item.mediaMetadata.title}'; asking the add-ons")
+        player.replaceMediaItem(index, item.buildUpon().setUri(YouTubeRescue.markedUri(uri.toString())).build())
+        player.seekTo(index, position)
+        player.prepare()
+        return true
+    }
+
+    /**
      * Moves past a track YouTube will never play, telling the listener why. Every other listener hears
      * the error first, so a copy that falls back to YouTube is left to do so. A queue of nothing but
      * such tracks stops after [MAX_SKIPS_IN_A_ROW] rather than running through all of it.
@@ -258,7 +280,11 @@ internal class PlaybackRecovery(
         val (reason, claimant) = PlaybackSkips.reasonOf(failure)
         val skip = PlaybackSkips.Skip(player.currentMediaItem?.mediaMetadata?.title?.toString().orEmpty(), reason, claimant)
         `in`.melo.data.diagnostics.DiagnosticLog.record("skip", "reason=${reason.name.lowercase()} status=${failure.status}")
-        `in`.melo.data.CrashReporting.nonFatal("track skipped: ${reason.name.lowercase()}", failure)
+        // A takedown, a claim or a region lock is the video's own state, not a fault in Melo:
+        // only a refusal with no reason Melo recognises is worth a report.
+        if (reason == PlaybackSkips.Reason.UNAVAILABLE) {
+            `in`.melo.data.CrashReporting.nonFatal("track skipped: ${reason.name.lowercase()}", failure)
+        }
         retry = scope.launch {
             delay(SKIP_SETTLE_MS)
             if (player.currentMediaItemIndex != index || player.playerError == null) return@launch
@@ -314,6 +340,9 @@ internal class ResilientLoadPolicy : DefaultLoadErrorHandlingPolicy() {
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
         // A track YouTube Music does not have, or refuses to every client, will not appear by retrying.
         if (permanentYouTubeFailure(loadErrorInfo.exception) != null) return C.TIME_UNSET
+        // Nor will YouTube's bot check, while another source can be asked instead.
+        if (`in`.melo.data.youtube.YouTubeBlock.isBotCheck(loadErrorInfo.exception) &&
+            `in`.melo.data.addons.AddonResolver.anySource()) return C.TIME_UNSET
         val base = super.getRetryDelayMsFor(loadErrorInfo)
         return if (base == C.TIME_UNSET) base else minOf(base, MAX_RETRY_DELAY_MS)
     }
@@ -334,8 +363,11 @@ internal fun permanentYouTubeFailure(error: Throwable): `in`.melo.data.youtube.Y
         .filterIsInstance<`in`.melo.data.youtube.YouTubeFailure>().firstOrNull()
         ?.takeIf { it.status in PERMANENT_YOUTUBE_FAILURES }
 
+/** The extra holding a track's full subtitle; the artist field carries only its artist credit. */
+internal const val SUBTITLE = "subtitle"
+
 internal fun musicOf(item: MediaItem) = Music(item.mediaId, item.mediaMetadata.title?.toString().orEmpty(),
-    item.mediaMetadata.artist?.toString().orEmpty(), MusicKind.Track, imageUrl = `in`.melo.playback.CarArtworkProvider.sourceOf(item.mediaMetadata.artworkUri),
+    item.mediaMetadata.extras?.getString(SUBTITLE) ?: item.mediaMetadata.artist?.toString().orEmpty(), MusicKind.Track, imageUrl = `in`.melo.playback.CarArtworkProvider.sourceOf(item.mediaMetadata.artworkUri),
     durationMs = item.mediaMetadata.extras?.getInt("duration") ?: 0, artwork = item.mediaMetadata.extras?.getInt("artwork") ?: 0,
     album = item.mediaMetadata.extras?.getString("album").orEmpty(), mediaUri = item.mediaMetadata.extras?.getString("mediaUri"),
     quality = item.mediaMetadata.extras?.getString("quality").orEmpty())

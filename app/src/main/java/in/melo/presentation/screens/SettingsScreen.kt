@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.screens
 
+import `in`.melo.sharedui.adaptive.readableWidth
 import `in`.melo.presentation.components.MeloTopBar
 import `in`.melo.ui.glass.MeloSwitch
 import `in`.melo.presentation.icons.MeloIcons
@@ -144,9 +145,16 @@ internal fun SettingsScaffold(title: String, navController: NavHostController, c
                 .padding(PaddingValues(start = MeloLayout.PageGutter, end = MeloLayout.PageGutter, top = inner.calculateTopPadding() + MeloLayout.Space2,
                     bottom = MeloLayout.Space8 + `in`.melo.presentation.components.MiniPlayerHeight +
                         androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())),
-            verticalArrangement = Arrangement.spacedBy(MeloLayout.Space6),
-            content = content,
-        )
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // Across a phone; on a tablet or a turned screen the rows stop at a readable width,
+            // centred, while the whole page still scrolls.
+            Column(
+                Modifier.readableWidth(MeloLayout.SettingsPageMaxWidth),
+                verticalArrangement = Arrangement.spacedBy(MeloLayout.Space6),
+                content = content,
+            )
+        }
     }
 }
 
@@ -171,13 +179,15 @@ fun SettingsScreen(model: MeloModel, navController: NavHostController) {
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     SettingsScaffold(stringResource(R.string.common_settings), navController) {
-        `in`.melo.presentation.components.MeloSearchField(
+        `in`.melo.sharedui.components.SearchField(
             query = query,
             onQueryChange = { query = it },
+            onSubmit = { focus.clearFocus() },
             placeholder = stringResource(R.string.settings_search_hint),
             modifier = Modifier.fillMaxWidth(),
-            onSearch = { focus.clearFocus() },
-            clearDescription = stringResource(R.string.common_clear),
+            shape = `in`.melo.ui.theme.MeloLayout.PillShape,
+            height = `in`.melo.presentation.components.SearchFieldHeight,
+            surface = `in`.melo.presentation.components.searchFieldSurface(),
         )
         if (query.isBlank()) SettingsOverview(model, navController)
         else SettingsSearchResults(model, navController, query)
@@ -218,6 +228,7 @@ private fun SettingsOverview(model: MeloModel, navController: NavHostController)
     SettingsSection(title = stringResource(R.string.settings_group_listening)) {
         CategoryRow(stringResource(R.string.settings_category_playback_title), stringResource(R.string.settings_category_playback_subtitle), MeloIcons.MusicNote) { open("playback") }
         CategoryRow(stringResource(R.string.settings_storage_title), stringResource(R.string.settings_storage_subtitle), MeloIcons.Storage) { open("storage") }
+        CategoryRow(stringResource(R.string.settings_library_title), stringResource(R.string.settings_library_subtitle), MeloIcons.LibraryMusic) { open("library") }
     }
     SettingsSection(title = stringResource(R.string.settings_group_look)) {
         CategoryRow(stringResource(R.string.settings_category_appearance_title), stringResource(R.string.settings_category_appearance_subtitle), MeloIcons.Palette) { open("appearance") }
@@ -250,6 +261,7 @@ private fun SettingsSearchResults(model: MeloModel, navController: NavHostContro
             ScrobblingSettings(model, navController)
             DiscordSettings(model, navController)
             PlaybackSettings(model, navController)
+            LibrarySettings(model, navController)
             StorageSettings(model, navController)
             AppearanceSettings(model, navController)
             HomeSettings(model, navController)
@@ -331,7 +343,7 @@ fun SettingsCategoryScreen(model: MeloModel, navController: NavHostController, c
         "playback" -> PlaybackSettings(model, navController)
         "behavior" -> BehaviorSettings(model, navController)
         "storage" -> StorageSettings(model, navController)
-        "audio_cache" -> AudioCacheScreen(model, navController)
+        "library" -> LibrarySettings(model, navController)
         "data", "backup", "privacy" -> DataSettings(model, navController)
         "account" -> AccountSettings(model, navController)
         "home" -> HomeSettings(model, navController)
@@ -511,6 +523,10 @@ private fun AppearanceSettings(model: MeloModel, navController: NavHostControlle
             )
             SwitchSettingItem(stringResource(R.string.settings_compact_mode_title), stringResource(R.string.settings_compact_mode_subtitle), s.navBarCompact, { v -> update { it.copy(navBarCompact = v) } }, leadingIcon = { Icon(meloPainter(R.drawable.rounded_view_week_24), null, tint = MaterialTheme.colorScheme.secondary) })
             SwitchSettingItem(stringResource(R.string.settings_fold_mini_player_title), stringResource(R.string.settings_fold_mini_player_subtitle), s.foldMiniPlayer, { v -> update { it.copy(foldMiniPlayer = v) } }, leadingIcon = { Icon(MeloIcons.UnfoldMore, null, tint = MaterialTheme.colorScheme.secondary) })
+            // Only a tablet-sized screen ever gets a window wide enough for the side player.
+            if (androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600) {
+                SwitchSettingItem(stringResource(R.string.settings_side_player_title), stringResource(R.string.settings_side_player_subtitle), s.sidePlayer, { v -> update { it.copy(sidePlayer = v) } }, leadingIcon = { Icon(meloPainter(R.drawable.rounded_fullscreen_24), null, tint = MaterialTheme.colorScheme.secondary) })
+            }
         }
         SettingsSection(title = stringResource(R.string.settings_lyrics_screen_section)) {
             SwitchSettingItem(stringResource(R.string.settings_immersive_lyrics_title), stringResource(R.string.settings_immersive_lyrics_subtitle), s.immersiveLyrics, { v -> update { it.copy(immersiveLyrics = v) } }, leadingIcon = { Icon(meloPainter(R.drawable.rounded_lyrics_24), null, tint = MaterialTheme.colorScheme.secondary) })
@@ -529,6 +545,7 @@ private fun AppearanceSettings(model: MeloModel, navController: NavHostControlle
                     onDismiss = { pickTranslation = false },
                 )
             }
+            SwitchSettingItem(stringResource(R.string.settings_auto_translate_lyrics_title), stringResource(R.string.settings_auto_translate_lyrics_subtitle), s.autoTranslateLyrics, { v -> update { it.copy(autoTranslateLyrics = v) } }, leadingIcon = { Icon(MeloIcons.Translate, null, tint = MaterialTheme.colorScheme.secondary) })
         }
     }
 }
@@ -614,6 +631,11 @@ private fun PlaybackSettings(model: MeloModel, navController: NavHostController)
         SettingsSection(title = stringResource(R.string.settings_section_queue)) {
             SwitchSettingItem(stringResource(R.string.settings_persistent_shuffle_title), stringResource(R.string.settings_persistent_shuffle_subtitle), s.persistentShuffle, { v -> update { it.copy(persistentShuffle = v) } }, leadingIcon = { Icon(meloPainter(R.drawable.rounded_shuffle_24), null, tint = MaterialTheme.colorScheme.secondary) })
             SwitchSettingItem(stringResource(R.string.settings_show_queue_history_title), stringResource(R.string.settings_show_queue_history_subtitle), s.showQueueHistory, { v -> update { it.copy(showQueueHistory = v) } }, leadingIcon = { Icon(meloPainter(R.drawable.rounded_queue_music_24), null, tint = MaterialTheme.colorScheme.secondary) })
+            SwitchSettingItem(stringResource(R.string.settings_autoplay_similar_title), stringResource(R.string.settings_autoplay_similar_subtitle), s.autoplaySimilarSongs, { v -> update { it.copy(autoplaySimilarSongs = v) } }, leadingIcon = { Icon(MeloIcons.Radio, null, tint = MaterialTheme.colorScheme.secondary) })
+            if (model.discovery.collectAsStateWithLifecycle().value.spotifyEnabled) {
+                SwitchSettingItem(stringResource(R.string.settings_spotify_algorithm_title), stringResource(R.string.settings_spotify_algorithm_subtitle), s.spotifyAlgorithm, { v -> update { it.copy(spotifyAlgorithm = v) } }, leadingIcon = { Icon(MeloIcons.Radio, null, tint = MaterialTheme.colorScheme.secondary) })
+            }
+            SwitchSettingItem(stringResource(R.string.settings_dont_repeat_title), stringResource(R.string.settings_dont_repeat_subtitle), s.dontRepeatSuggestions, { v -> update { it.copy(dontRepeatSuggestions = v) } }, leadingIcon = { Icon(MeloIcons.Radio, null, tint = MaterialTheme.colorScheme.secondary) })
         }
         SettingsSection(title = stringResource(R.string.settings_section_background)) {
             SwitchSettingItem(stringResource(R.string.settings_keep_playing_title), stringResource(R.string.settings_keep_playing_subtitle), s.keepPlayingInBackground, { v -> update { it.copy(keepPlayingInBackground = v) } }, leadingIcon = { Icon(MeloIcons.MusicNote, null, tint = MaterialTheme.colorScheme.secondary) })
@@ -770,6 +792,7 @@ private fun StorageSettings(model: MeloModel, navController: NavHostController) 
                 primaryActionLabel = stringResource(R.string.common_clear),
                 onPrimaryAction = { confirmClearDownloads = true },
                 enabled = downloads.isNotEmpty(),
+                onClick = { navController.navigateSafely(Screen.DownloadedSongs.route) },
             )
             val rungs = `in`.melo.data.AudioQuality.DownloadRungs.associate { rung ->
                 rung.key to stringResource(
@@ -803,7 +826,7 @@ private fun StorageSettings(model: MeloModel, navController: NavHostController) 
                 title = stringResource(R.string.audio_cache_title),
                 subtitle = stringResource(R.string.audio_cache_usage, formatSize(audioBytes), formatSize(settings.audioCacheLimitMb * 1024L * 1024L)),
                 leadingIcon = { Icon(MeloIcons.LibraryMusic, null, tint = MaterialTheme.colorScheme.secondary) },
-                onClick = { navController.navigateSafely(Screen.SettingsCategory.createRoute("audio_cache")) },
+                onClick = { navController.navigateSafely(Screen.AudioCache.route) },
                 trailingIcon = { SettingsChevron() },
             )
             ActionSettingsItem(

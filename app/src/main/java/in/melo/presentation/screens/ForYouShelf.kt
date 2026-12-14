@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.screens
 
+import `in`.melo.sharedui.components.longPressMenuClickable
 import `in`.melo.ui.glass.MeloAlertDialog
 import `in`.melo.ui.theme.artworkOutline
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -79,6 +80,8 @@ import `in`.melo.ui.theme.MeloAlpha
 
 private const val TOP_PICK_RATIO = 0.75f
 private val TOP_PICK_SHAPE = MeloLayout.CardShape
+/** Decode size for For You cards (max ~300dp wide); large enough for xxhdpi without a scroll hitch. */
+private val TOP_PICK_ART_SIZE = coil.size.Size(480, 640)
 
 @Composable
 private fun artworkForeground(): Color = if (LocalMeloDarkTheme.current) {
@@ -192,17 +195,17 @@ private fun ForYouPlaylistCard(
         modifier = modifier
             .homePress(interactions)
             .aspectRatio(TOP_PICK_RATIO)
+            .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress, interactionSource = interactions)
             .clip(TOP_PICK_SHAPE)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .artworkOutline(TOP_PICK_SHAPE)
-            .combinedClickable(role = Role.Button, interactionSource = interactions, indication = null, onClick = onClick, onLongClick = onLongPress),
+            .artworkOutline(TOP_PICK_SHAPE),
     ) {
         SmartImage(
             model = artworkUrls.firstOrNull() ?: item.imageUrl,
             contentDescription = null,
             modifier = Modifier.fillMaxSize(),
             shape = TOP_PICK_SHAPE,
-            targetSize = coil.size.Size(800, 1000),
+            targetSize = TOP_PICK_ART_SIZE,
         )
         Box(
             Modifier.fillMaxSize().background(
@@ -271,7 +274,7 @@ private fun ForYouRadioCard(
         SmartImage(
             model = artworkUrls.firstOrNull() ?: seed.imageUrl,
             contentDescription = null, modifier = Modifier.fillMaxSize(),
-            targetSize = coil.size.Size(800, 1000),
+            targetSize = TOP_PICK_ART_SIZE,
         )
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
             0f to Color.Black.copy(alpha = 0.05f),
@@ -374,7 +377,7 @@ internal fun HomeMoodPickerDialog(onDismiss: () -> Unit, onMoodClick: (HomeMood)
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.home_close_moods)) }
+            `in`.melo.presentation.components.MeloButton(text = stringResource(R.string.home_close_moods), onClick = onDismiss)
         },
     )
 }

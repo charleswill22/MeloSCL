@@ -863,7 +863,8 @@ private data class Arrangement(
                         val large = min(targetLargeSize, availableSpace)
                         val small = targetSmallSize.coerceIn(minSmallSize, maxSmallSize)
                         val medium = if (targetMediumSize > 0f) {
-                            targetMediumSize.coerceIn(small, large)
+                            // A carousel narrower than the smallest item leaves no room between them.
+                            targetMediumSize.coerceIn(min(small, large), large)
                         } else (large + small) / 2f
 
                         val items = lc + mc + sc

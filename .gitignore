@@ -22,4 +22,6 @@ local.properties
 # Release output
 dist/
 
+# Native build cache and local screenshots
 app/.cxx/
+.shots/

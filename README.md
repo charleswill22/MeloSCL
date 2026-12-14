@@ -155,6 +155,7 @@ To compare, run `apksigner verify --print-certs Melo-vX.Y.Z.apk` from the Androi
 - **Canvas** loops behind the controls on songs that have one.
 - **A queue you can reorder**, with history, a sleep timer and shuffle that stays on if you want it to.
 - **Quality you choose.** Low, Normal, High or Lossless (with an add-on), set apart for Wi-Fi and mobile data.
+- **Melo Together.** Start a room and friends hear the same moment as you, in sync. Share it with a link, or hold two phones together to join with NFC.
 
 ### Sound
 - **AutoMix.** Transitions timed and blended from each track's beats and vocals, or a plain crossfade of the length you choose.
@@ -212,7 +213,7 @@ Bug reports, device testing, documentation and code are all welcome. Start with 
 
 ## Credits
 
-- [BitChord](https://github.com/kushagrasinghx/BitChord) — inspiration and adapted features.
+- [BitChord](https://github.com/kushagrasinghx/BitChord) — inspiration and adapted features, including the Listen Together server behind Melo Together (GPL v3).
 - Mornye — bit-perfect USB and AAudio exclusive output (LGPL v3), built on [libusb](https://libusb.info) (LGPL v2.1) and [Oboe](https://github.com/google/oboe) (Apache 2.0).
 - Orchard by SFG545 and AutoMix by David Finnegan — AutoMix's audio engine (AGPL v3), with [Beat This!](https://github.com/CPJKU/beat_this), [open-unmix](https://github.com/sigsep/open-unmix-pytorch), [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) and [ONNX Runtime](https://onnxruntime.ai).
 - [Resona](https://github.com/code-saksham-hash/Resona) — YouTube Music integration.

@@ -25,21 +25,24 @@ internal data class GitHubRelease(
         val API = "https://api.github.com/repos/$REPOSITORY/releases"
         val RAW_MANIFEST = "https://raw.githubusercontent.com/$REPOSITORY/main/update.json"
         private val TV_PREFIXES = listOf("Melo-TV-", "MeloSCL-TV-")
+        private val ISLAND_PREFIXES = listOf("Melo-Island-", "MeloSCL-Island-")
 
         fun parse(
             json: String,
             repository: String = REPOSITORY,
             tv: Boolean = BuildConfig.IS_TV,
+            island: Boolean = BuildConfig.IS_ISLAND,
             includePrereleases: Boolean = true,
         ): GitHubRelease? {
             if (repository.isBlank()) return null
-            return parseObject(JSONObject(json), repository, tv, includePrereleases)
+            return parseObject(JSONObject(json), repository, tv, island, includePrereleases)
         }
 
         fun parseList(
             json: String,
             repository: String = REPOSITORY,
             tv: Boolean = BuildConfig.IS_TV,
+            island: Boolean = BuildConfig.IS_ISLAND,
             includePrereleases: Boolean = true,
         ): GitHubRelease? {
             if (repository.isBlank()) return null
@@ -47,7 +50,7 @@ internal data class GitHubRelease(
             var best: Pair<Version, GitHubRelease>? = null
             for (index in 0 until array.length()) {
                 val obj = array.optJSONObject(index) ?: continue
-                val parsed = parseObject(obj, repository, tv, includePrereleases) ?: continue
+                val parsed = parseObject(obj, repository, tv, island, includePrereleases) ?: continue
                 val version = Version.parse(parsed.tag) ?: continue
                 if (best == null || version > best.first) {
                     best = version to parsed
@@ -60,6 +63,7 @@ internal data class GitHubRelease(
             root: JSONObject,
             repository: String,
             tv: Boolean,
+            island: Boolean,
             includePrereleases: Boolean,
         ): GitHubRelease? {
             if (root.optBoolean("draft")) return null
@@ -81,16 +85,17 @@ internal data class GitHubRelease(
                 ReleaseApk(name, url, asset.optLong("size", -1), digest?.substringAfter(':')?.lowercase())
             }
             // Never guess between split builds, alternative signing keys or architectures.
-            // The TV app takes only its own APK; the phone app never takes the TV one.
-            val expectedNames = if (tv) {
-                listOf("MeloSCL-TV-v$version.apk", "Melo-TV-v$version.apk")
-            } else {
-                listOf("MeloSCL-v$version.apk", "Melo-v$version.apk")
+            // The TV and island apps take only their own APK; the phone app never takes either of theirs.
+            val expectedNames = when {
+                tv -> listOf("MeloSCL-TV-v$version.apk", "Melo-TV-v$version.apk")
+                island -> listOf("MeloSCL-Island-v$version.apk", "Melo-Island-v$version.apk")
+                else -> listOf("MeloSCL-v$version.apk", "Melo-v$version.apk")
             }
             val apk = expectedNames.firstNotNullOfOrNull { expected ->
                 apks.singleOrNull { it.name.equals(expected, ignoreCase = true) }
-            } ?: if (tv) null else apks.filterNot { asset ->
-                TV_PREFIXES.any { prefix -> asset.name.startsWith(prefix, ignoreCase = true) }
+            } ?: if (tv || island) null else apks.filterNot { asset ->
+                TV_PREFIXES.any { prefix -> asset.name.startsWith(prefix, ignoreCase = true) } ||
+                    ISLAND_PREFIXES.any { prefix -> asset.name.startsWith(prefix, ignoreCase = true) }
             }.singleOrNull()
             return GitHubRelease(tag, root.optString("body").takeUnless { it == "null" }.orEmpty(), page, apk)
         }

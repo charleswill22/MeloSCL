@@ -45,6 +45,8 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,6 +58,8 @@ import `in`.melo.data.addons.AddonException
 import `in`.melo.data.addons.AddonProblem
 import `in`.melo.data.addons.AddonStore
 import `in`.melo.data.jiosaavn.JioSaavn
+import `in`.melo.data.muzo.Muzo
+import `in`.melo.data.muzo.MuzoKeyCheck
 import `in`.melo.presentation.components.MeloButton
 import `in`.melo.presentation.components.MeloButtonSize
 import `in`.melo.presentation.components.MeloButtonStyle
@@ -87,7 +91,27 @@ internal fun AddonsSettings(model: MeloModel, navController: NavHostController) 
     var removing by remember { mutableStateOf<AddonConfig?>(null) }
     /** What the last check of each add-on found, until the page is left. */
     val checks = remember { mutableStateMapOf<String, String>() }
-    val anyEnabled = addons.any { it.enabled } || settings.jioSaavn
+    remember { Muzo.init(context) }
+    val muzo by Muzo.settings.collectAsStateWithLifecycle()
+    var managingMuzo by remember { mutableStateOf(false) }
+    var pickingMuzoQuality by remember { mutableStateOf(false) }
+    var editingMuzoKey by remember { mutableStateOf(false) }
+    var removingMuzoKey by remember { mutableStateOf(false) }
+    val anyEnabled = addons.any { it.enabled } || settings.jioSaavn || muzo.active
+
+    /** Direct Source Stream needs a source to ask; switched off once none is left. */
+    fun dropDirectStreamIfNone() {
+        if (store.enabled().isEmpty() && !Muzo.settings.value.active && !model.ui.settings.value.jioSaavn) {
+            model.ui.updateSettings { it.copy(directSourceStream = false) }
+        }
+    }
+
+    fun checkMuzo() {
+        checks[Muzo.ID] = resources.getString(R.string.addons_checking)
+        scope.launch {
+            checks[Muzo.ID] = muzoCheckText(resources, Muzo.check(Muzo.settings.value.apiKey))
+        }
+    }
 
     fun check(config: AddonConfig) {
         checks[config.id] = resources.getString(R.string.addons_checking)
@@ -156,16 +180,37 @@ internal fun AddonsSettings(model: MeloModel, navController: NavHostController) 
                     }
                 }
             }
+            val muzoSubtitle = checks[Muzo.ID] ?: if (muzo.hasKey) muzoQuality(muzo.pickedQuality) else stringResource(R.string.addons_muzo_subtitle)
+            if (settingsShown(Muzo.NAME, muzoSubtitle)) MeloCard(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { if (muzo.hasKey) managingMuzo = true else editingMuzoKey = true },
+            ) {
+                SettingsRow(
+                    title = Muzo.NAME,
+                    subtitle = muzoSubtitle,
+                    leadingIcon = { AddonPosition(addons.size + 1) },
+                    enabled = muzo.active,
+                ) {
+                    MeloSwitch(checked = muzo.active, onCheckedChange = { on ->
+                        if (on && !muzo.hasKey) {
+                            editingMuzoKey = true
+                        } else {
+                            Muzo.setEnabled(on)
+                            if (!on) dropDirectStreamIfNone()
+                        }
+                    })
+                }
+            }
             if (settingsShown(JioSaavn.NAME, stringResource(R.string.addons_jiosaavn_subtitle))) MeloCard(modifier = Modifier.fillMaxWidth()) {
                 SettingsRow(
                     title = JioSaavn.NAME,
                     subtitle = stringResource(R.string.addons_jiosaavn_subtitle),
-                    leadingIcon = { AddonPosition(addons.size + 1) },
+                    leadingIcon = { AddonPosition(addons.size + 2) },
                     enabled = settings.jioSaavn,
                 ) {
                     MeloSwitch(checked = settings.jioSaavn, onCheckedChange = { on ->
                         model.ui.updateSettings {
-                            it.copy(jioSaavn = on, directSourceStream = it.directSourceStream && (on || store.enabled().isNotEmpty()))
+                            it.copy(jioSaavn = on, directSourceStream = it.directSourceStream && (on || store.enabled().isNotEmpty() || Muzo.settings.value.active))
                         }
                     })
                 }
@@ -234,11 +279,151 @@ internal fun AddonsSettings(model: MeloModel, navController: NavHostController) 
             confirm = stringResource(R.string.addons_remove),
             onConfirm = {
                 store.remove(config.id)
-                if (store.enabled().isEmpty() && !settings.jioSaavn) model.ui.updateSettings { it.copy(directSourceStream = false) }
+                dropDirectStreamIfNone()
             },
             onDismiss = { removing = null },
         )
     }
+
+    if (managingMuzo) {
+        SettingsOptionsSheet(
+            title = Muzo.NAME,
+            options = linkedMapOf(
+                "quality" to stringResource(R.string.addons_quality),
+                "check" to stringResource(R.string.addons_check),
+                "key" to stringResource(R.string.addons_muzo_change_key),
+                "remove" to stringResource(R.string.addons_muzo_remove_key),
+            ),
+            selectedKey = "",
+            details = mapOf("quality" to muzoQuality(muzo.pickedQuality)),
+            onSelect = { key ->
+                managingMuzo = false
+                when (key) {
+                    "quality" -> pickingMuzoQuality = true
+                    "check" -> checkMuzo()
+                    "key" -> editingMuzoKey = true
+                    "remove" -> removingMuzoKey = true
+                }
+            },
+            onDismiss = { managingMuzo = false },
+        )
+    }
+
+    if (pickingMuzoQuality) {
+        SettingsOptionsSheet(
+            title = stringResource(R.string.addons_quality),
+            options = Muzo.QUALITY_OPTIONS.associate { it.value to it.label },
+            selectedKey = muzo.pickedQuality ?: Muzo.QUALITY_OPTIONS.first().value,
+            note = stringResource(R.string.addons_quality_note),
+            onSelect = { value -> Muzo.setQuality(value); pickingMuzoQuality = false },
+            onDismiss = { pickingMuzoQuality = false },
+        )
+    }
+
+    if (editingMuzoKey) MuzoKeyDialog(onDismiss = { editingMuzoKey = false }, onSaved = { check ->
+        editingMuzoKey = false
+        checks[Muzo.ID] = muzoCheckText(resources, check)
+    })
+
+    if (removingMuzoKey) {
+        SettingsConfirmDialog(
+            title = stringResource(R.string.addons_muzo_remove_key),
+            text = stringResource(R.string.addons_muzo_remove_key_message),
+            confirm = stringResource(R.string.addons_remove),
+            onConfirm = {
+                Muzo.removeKey()
+                checks.remove(Muzo.ID)
+                dropDirectStreamIfNone()
+            },
+            onDismiss = { removingMuzoKey = false },
+        )
+    }
+}
+
+/** The label of the Muzo quality picked, or of its default. */
+private fun muzoQuality(picked: String?): String =
+    (Muzo.QUALITY_OPTIONS.firstOrNull { it.value == picked } ?: Muzo.QUALITY_OPTIONS.first()).label
+
+private fun muzoCheckText(resources: android.content.res.Resources, check: MuzoKeyCheck): String = when (check) {
+    is MuzoKeyCheck.Works -> if (check.remaining != null && check.limit != null) {
+        resources.getString(R.string.addons_muzo_quota, check.remaining, check.limit)
+    } else {
+        resources.getString(R.string.addons_check_ok)
+    }
+    MuzoKeyCheck.Rejected -> resources.getString(R.string.addons_muzo_key_rejected)
+    MuzoKeyCheck.Unreachable -> resources.getString(R.string.addon_problem_unreachable)
+}
+
+/**
+ * The listener's Muzo Data API key. Melo builds the add-on address from it; a key the
+ * server turns down is not kept, while one that could not be checked is.
+ */
+@Composable
+private fun MuzoKeyDialog(onDismiss: () -> Unit, onSaved: (MuzoKeyCheck) -> Unit) {
+    val resources = androidx.compose.ui.platform.LocalResources.current
+    val uriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    var key by remember { mutableStateOf("") }
+    var working by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun submit() {
+        val entered = key.trim()
+        if (entered.isEmpty() || working) return
+        if (!Muzo.isValidKey(entered)) { error = resources.getString(R.string.addons_muzo_key_invalid); return }
+        working = true
+        error = null
+        scope.launch {
+            val check = Muzo.check(entered)
+            working = false
+            if (check == MuzoKeyCheck.Rejected) {
+                error = resources.getString(R.string.addons_muzo_key_rejected)
+            } else {
+                Muzo.setKey(entered)
+                onSaved(check)
+            }
+        }
+    }
+
+    MeloAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.addons_muzo_key_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(MeloLayout.Space3)) {
+                Text(stringResource(R.string.addons_muzo_key_message), style = MaterialTheme.typography.bodyMedium)
+                MeloTextField(
+                    value = key,
+                    onValueChange = { key = it; error = null },
+                    placeholder = { Text("muzo_live_…") },
+                    singleLine = true,
+                    enabled = !working,
+                    isError = error != null,
+                    supportingText = error?.let { { Text(it) } },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                    trailingIcon = if (working) ({ MeloSpinner(Modifier.size(18.dp)) }) else null,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                MeloButton(
+                    text = stringResource(R.string.addons_muzo_get_key),
+                    onClick = { runCatching { uriHandler.openUri(Muzo.CONSOLE_URL) } },
+                    size = MeloButtonSize.Medium, style = MeloButtonStyle.Text,
+                )
+            }
+        },
+        confirmButton = {
+            MeloButton(
+                text = stringResource(R.string.common_save), onClick = ::submit,
+                enabled = key.isNotBlank() && !working, size = MeloButtonSize.Medium,
+            )
+        },
+        dismissButton = {
+            MeloButton(
+                text = stringResource(R.string.common_cancel), onClick = onDismiss,
+                size = MeloButtonSize.Medium, style = MeloButtonStyle.Text,
+            )
+        },
+    )
 }
 
 /** The place an add-on takes in the order search and playback ask them in. */

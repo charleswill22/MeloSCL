@@ -130,6 +130,11 @@ internal object NewPipeResolver {
             } catch (e: Exception) {
                 // A verdict about the track is final; anything else is worth another go.
                 if (permanentReason(e) != null) throw e
+                // The bot check answers the same for seconds to minutes: asking again only delays the other sources.
+                if (`in`.melo.data.youtube.YouTubeBlock.isBotCheck(e)) {
+                    `in`.melo.data.youtube.YouTubeBlock.refused()
+                    throw e
+                }
                 Log.w(TAG, "extraction attempt ${attempt + 1} of $EXTRACTION_ATTEMPTS failed: ${e.javaClass.simpleName}")
                 failure = e
             }

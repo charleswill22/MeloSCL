@@ -54,6 +54,8 @@ object SoundCloudAccount {
 
     @Volatile
     private var token: String? = null
+    @Volatile
+    private var refreshToken: String? = null
 
     private val mutableAccounts = MutableStateFlow<List<SoundCloudSavedAccount>>(emptyList())
     val accounts: StateFlow<List<SoundCloudSavedAccount>> = mutableAccounts.asStateFlow()
@@ -62,23 +64,31 @@ object SoundCloudAccount {
     val activeId: StateFlow<String?> = mutableActiveId.asStateFlow()
 
     private val vault = LinkedHashMap<String, String>()
+    private val refreshVault = LinkedHashMap<String, String>()
 
     fun init(context: Context) {
         if (app != null) return
         app = context.applicationContext
         val loadedToken = runCatching { loadActiveToken() }.getOrNull()
+        val loadedRefresh = runCatching { loadActiveRefreshToken() }.getOrNull()
         token = loadedToken
+        refreshToken = loadedRefresh
         val activeInfo = loadedToken?.let { preferences?.getString(KEY_INFO, null) }?.let(::decodeInfo)
         mutableInfo.value = activeInfo
         val kept = runCatching { loadAccounts() }.getOrNull().orEmpty()
         synchronized(vault) {
-            kept.forEach { (account, value) -> vault[account.id] = value }
+            kept.forEach { (account, value, ref) ->
+                vault[account.id] = value
+                if (!ref.isNullOrBlank()) refreshVault[account.id] = ref
+            }
             mutableAccounts.value = kept.map { it.first }
             if (loadedToken != null && activeInfo != null) {
                 val id = activeInfo.id.toString()
                 mutableActiveId.value = id
+                if (refreshToken.isNullOrBlank()) refreshToken = refreshVault[id]
                 if (id !in vault) {
                     vault[id] = loadedToken
+                    if (!loadedRefresh.isNullOrBlank()) refreshVault[id] = loadedRefresh
                     mutableAccounts.value += SoundCloudSavedAccount(id, activeInfo)
                     runCatching { writeAccounts() }
                 }
@@ -90,25 +100,35 @@ object SoundCloudAccount {
     val isGoPlus: Boolean get() = mutableInfo.value?.isGoPlus == true
 
     internal fun currentToken(): String? = token
+    internal fun currentRefreshToken(): String? = refreshToken
     internal fun requireToken(): String = token ?: throw SoundCloudAuthRequired("Connect a SoundCloud account first.")
 
-    /** Blocking: validates [rawToken] against `api-v2/me` and persists it encrypted. */
-    fun connectToken(rawToken: String): SoundCloudAccountInfo {
+    /** Blocking: validates [rawToken] against `api-v2/me` and persists it (and optional [rawRefreshToken]) encrypted. */
+    fun connectToken(rawToken: String, rawRefreshToken: String? = null): SoundCloudAccountInfo {
         val clean = normalizeOAuthToken(rawToken)
             ?: throw SoundCloudAuthRequired("Invalid SoundCloud oauth_token.")
+        val cleanRefresh = rawRefreshToken?.trim()?.takeIf { it.isNotBlank() && it != "null" }
         val user = SoundCloudClient.fetchMe(clean)
-        save(clean, user)
+        save(clean, user, cleanRefresh)
         return user
     }
 
+    /** Updates the active account's access token (and rotated refresh token if returned) after an automatic OAuth refresh. */
+    internal fun updateActiveTokens(newAccessToken: String, newRefreshToken: String?) {
+        val cleanAccess = normalizeOAuthToken(newAccessToken) ?: return
+        val account = mutableInfo.value ?: return
+        val keptRefresh = newRefreshToken?.trim()?.takeIf { it.isNotBlank() && it != "null" } ?: refreshToken
+        save(cleanAccess, account, keptRefresh)
+    }
+
     fun switchTo(id: String): Boolean {
-        val (tok, account) = synchronized(vault) {
+        val (tok, ref, account) = synchronized(vault) {
             val tok = vault[id] ?: return false
             val info = mutableAccounts.value.firstOrNull { it.id == id }?.info ?: return false
-            tok to info
+            Triple(tok, refreshVault[id], info)
         }
         if (mutableActiveId.value == id && token != null) return true
-        save(tok, account)
+        save(tok, account, ref)
         return true
     }
 
@@ -119,6 +139,7 @@ object SoundCloudAccount {
         }
         synchronized(vault) {
             vault.remove(id)
+            refreshVault.remove(id)
             mutableAccounts.value = mutableAccounts.value.filterNot { it.id == id }
             runCatching { writeAccounts() }
         }
@@ -127,34 +148,47 @@ object SoundCloudAccount {
     fun clear() {
         val currentId = mutableActiveId.value
         val next = synchronized(vault) {
-            if (currentId != null) vault.remove(currentId)
+            if (currentId != null) {
+                vault.remove(currentId)
+                refreshVault.remove(currentId)
+            }
             val remaining = mutableAccounts.value.filterNot { it.id == currentId }
             mutableAccounts.value = remaining
             runCatching { writeAccounts() }
-            remaining.firstOrNull()?.let { first -> vault[first.id]?.let { it to first.info } }
+            remaining.firstOrNull()?.let { first -> vault[first.id]?.let { Triple(it, refreshVault[first.id], first.info) } }
         }
         if (next != null) {
-            save(next.first, next.second)
+            save(next.first, next.third, next.second)
         } else {
             token = null
+            refreshToken = null
             mutableInfo.value = null
             mutableActiveId.value = null
-            preferences?.edit { remove(KEY_TOKEN); remove(KEY_INFO) }
+            preferences?.edit { remove(KEY_TOKEN); remove(KEY_REFRESH_TOKEN); remove(KEY_INFO) }
         }
     }
 
-    private fun save(oauthToken: String, account: SoundCloudAccountInfo) {
+    private fun save(oauthToken: String, account: SoundCloudAccountInfo, oauthRefreshToken: String?) {
         token = oauthToken
+        refreshToken = oauthRefreshToken
         mutableInfo.value = account
         val id = account.id.toString()
         mutableActiveId.value = id
         val encrypted = encrypt(oauthToken.encodeToByteArray())
+        val encryptedRefresh = oauthRefreshToken?.let { encrypt(it.encodeToByteArray()) }
         preferences?.edit {
             putString(KEY_TOKEN, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+            if (encryptedRefresh != null) {
+                putString(KEY_REFRESH_TOKEN, Base64.encodeToString(encryptedRefresh, Base64.NO_WRAP))
+            } else {
+                remove(KEY_REFRESH_TOKEN)
+            }
             putString(KEY_INFO, encodeInfo(account).toString())
         }
         synchronized(vault) {
             vault[id] = oauthToken
+            if (!oauthRefreshToken.isNullOrBlank()) refreshVault[id] = oauthRefreshToken
+            else refreshVault.remove(id)
             val updated = mutableAccounts.value.filterNot { it.id == id } + SoundCloudSavedAccount(id, account)
             mutableAccounts.value = updated
             runCatching { writeAccounts() }
@@ -166,32 +200,38 @@ object SoundCloudAccount {
         return decrypt(Base64.decode(blob, Base64.NO_WRAP))?.decodeToString()?.takeIf(String::isNotBlank)
     }
 
+    private fun loadActiveRefreshToken(): String? {
+        val blob = preferences?.getString(KEY_REFRESH_TOKEN, null) ?: return null
+        return decrypt(Base64.decode(blob, Base64.NO_WRAP))?.decodeToString()?.takeIf(String::isNotBlank)
+    }
+
     private fun writeAccounts() {
         val array = JSONArray()
         mutableAccounts.value.forEach { entry ->
             val tok = vault[entry.id] ?: return@forEach
-            array.put(
-                JSONObject()
-                    .put("id", entry.id)
-                    .put("token", tok)
-                    .put("info", encodeInfo(entry.info)),
-            )
+            val obj = JSONObject()
+                .put("id", entry.id)
+                .put("token", tok)
+                .put("info", encodeInfo(entry.info))
+            refreshVault[entry.id]?.let { obj.put("refreshToken", it) }
+            array.put(obj)
         }
         val encrypted = encrypt(array.toString().encodeToByteArray())
         preferences?.edit { putString(KEY_ACCOUNTS, Base64.encodeToString(encrypted, Base64.NO_WRAP)) }
     }
 
-    private fun loadAccounts(): List<Pair<SoundCloudSavedAccount, String>> {
+    private fun loadAccounts(): List<Triple<SoundCloudSavedAccount, String, String?>> {
         val blob = preferences?.getString(KEY_ACCOUNTS, null) ?: return emptyList()
         val raw = decrypt(Base64.decode(blob, Base64.NO_WRAP))?.decodeToString() ?: return emptyList()
         val array = JSONArray(raw)
-        val result = ArrayList<Pair<SoundCloudSavedAccount, String>>(array.length())
+        val result = ArrayList<Triple<SoundCloudSavedAccount, String, String?>>(array.length())
         for (i in 0 until array.length()) {
             val obj = array.optJSONObject(i) ?: continue
             val id = obj.optString("id").takeIf(String::isNotBlank) ?: continue
             val tok = obj.optString("token").takeIf(String::isNotBlank) ?: continue
+            val ref = obj.optString("refreshToken").takeIf { it.isNotBlank() && it != "null" }
             val info = obj.optJSONObject("info")?.let(::decodeInfoObj) ?: continue
-            result.add(SoundCloudSavedAccount(id, info) to tok)
+            result.add(Triple(SoundCloudSavedAccount(id, info), tok, ref))
         }
         return result
     }
@@ -329,6 +369,7 @@ object SoundCloudAccount {
     private const val PREFS_NAME = "soundcloud_account"
     private const val KEY_ALIAS = "melo-soundcloud-account-v1"
     private const val KEY_TOKEN = "oauth_token_enc"
+    private const val KEY_REFRESH_TOKEN = "oauth_refresh_token_enc"
     private const val KEY_INFO = "account_info"
     private const val KEY_ACCOUNTS = "saved_accounts_enc"
     private const val CIPHER = "AES/GCM/NoPadding"

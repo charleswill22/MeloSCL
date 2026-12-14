@@ -62,6 +62,10 @@ data class AppSettings(
     val navBarCompact: Boolean = false,
     /** Scrolling a page down folds the tab bar to its current tab and docks the mini player beside it. */
     val foldMiniPlayer: Boolean = true,
+    /** On a wide window the player stays open in a pane beside the pages, with no mini player. */
+    val sidePlayer: Boolean = true,
+    /** The side player was grown over the pages, last time it was open. */
+    val sidePlayerFullScreen: Boolean = false,
     val immersiveLyrics: Boolean = true,
     val immersiveLyricsTimeoutMs: Long = 4000L,
     /** The third-party lyrics services left on, by key, comma-separated. See [lyricsProviderList]. */
@@ -81,6 +85,12 @@ data class AppSettings(
     val resumeOnHeadphones: Boolean = false,
     val persistentShuffle: Boolean = false,
     val showQueueHistory: Boolean = true,
+    /** When a track is chosen on its own, its radio follows it and the queue keeps extending. */
+    val autoplaySimilarSongs: Boolean = true,
+    /** Autoplay asks Spotify what follows a song first, and plays what it names from YouTube Music. */
+    val spotifyAlgorithm: Boolean = false,
+    /** Autoplay leaves out songs that already played in this session. */
+    val dontRepeatSuggestions: Boolean = false,
     val audioCacheLimitMb: Int = 4096,
     val preloadTracks: Int = 2,
     val preloadOnMobile: Boolean = false,
@@ -191,8 +201,10 @@ data class AppSettings(
     val scrobblePrimaryArtistOnly: Boolean = false,
     /** The language lyrics are translated into; blank follows the app language. */
     val lyricsTranslationLanguage: String = "",
+    /** Translates each song's lyrics as soon as they show, without asking from the lyrics menu. */
+    val autoTranslateLyrics: Boolean = false,
     /** Puts the song title on the bold line of the card instead of the artist. */
-    val discordUseDetails: Boolean = false,
+    val discordUseDetails: Boolean = true,
     val discordShowAudioQuality: Boolean = true,
     /** Shows the status, activity and button rows. */
     val discordAdvancedMode: Boolean = false,
@@ -225,6 +237,7 @@ data class AppSettings(
         .put("showQualityInLists", showQualityInLists).put("collagePattern", collagePattern)
         .put("collageAutoRotate", collageAutoRotate).put("navBarStyle", navBarStyle).put("navBarCompact", navBarCompact)
         .put("foldMiniPlayer", foldMiniPlayer)
+        .put("sidePlayer", sidePlayer).put("sidePlayerFullScreen", sidePlayerFullScreen)
         .put("immersiveLyrics", immersiveLyrics)
         .put("immersiveLyricsTimeoutMs", immersiveLyricsTimeoutMs).put("lyricsProviders", lyricsProviders)
         .put("defaultTab", defaultTab)
@@ -232,6 +245,8 @@ data class AppSettings(
         .put("podcastsEnabled", podcastsEnabled).put("audiobooksEnabled", audiobooksEnabled).put("keepPlayingInBackground", keepPlayingInBackground)
         .put("pauseOnVolumeZero", pauseOnVolumeZero).put("resumeOnVolumeUp", resumeOnVolumeUp).put("resumeOnHeadphones", resumeOnHeadphones)
         .put("persistentShuffle", persistentShuffle).put("showQueueHistory", showQueueHistory)
+        .put("autoplaySimilarSongs", autoplaySimilarSongs)
+        .put("spotifyAlgorithm", spotifyAlgorithm).put("dontRepeatSuggestions", dontRepeatSuggestions)
         .put("audioCacheLimitMb", audioCacheLimitMb).put("preloadTracks", preloadTracks)
         .put("preloadOnMobile", preloadOnMobile).put("youtubePremiumAudio", youtubePremiumAudio)
         .put("cachePlayedTracks", cachePlayedTracks).put("preloadUpcomingTracks", preloadUpcomingTracks)
@@ -268,6 +283,7 @@ data class AppSettings(
         .put("scrobbleDelaySeconds", scrobbleDelaySeconds).put("scrobbleNowPlaying", scrobbleNowPlaying)
         .put("scrobblePrimaryArtistOnly", scrobblePrimaryArtistOnly)
         .put("lyricsTranslationLanguage", lyricsTranslationLanguage)
+        .put("autoTranslateLyrics", autoTranslateLyrics)
         .put("discordRpcEnabled", discordRpcEnabled).put("discordUseDetails", discordUseDetails)
         .put("discordShowAudioQuality", discordShowAudioQuality).put("discordAdvancedMode", discordAdvancedMode)
         .put("discordStatus", discordStatus).put("discordActivityType", discordActivityType)
@@ -344,6 +360,8 @@ data class AppSettings(
                 navBarStyle = json.optString("navBarStyle", d.navBarStyle),
                 navBarCompact = json.optBoolean("navBarCompact", d.navBarCompact),
                 foldMiniPlayer = json.optBoolean("foldMiniPlayer", d.foldMiniPlayer),
+                sidePlayer = json.optBoolean("sidePlayer", d.sidePlayer),
+                sidePlayerFullScreen = json.optBoolean("sidePlayerFullScreen", d.sidePlayerFullScreen),
                 immersiveLyrics = json.optBoolean("immersiveLyrics", d.immersiveLyrics),
                 immersiveLyricsTimeoutMs = json.optLong("immersiveLyricsTimeoutMs", d.immersiveLyricsTimeoutMs),
                 // Before there were several providers, one switch turned LRCLIB off; keep that choice as "none".
@@ -360,6 +378,9 @@ data class AppSettings(
                 resumeOnHeadphones = json.optBoolean("resumeOnHeadphones", d.resumeOnHeadphones),
                 persistentShuffle = json.optBoolean("persistentShuffle", d.persistentShuffle),
                 showQueueHistory = json.optBoolean("showQueueHistory", d.showQueueHistory),
+                autoplaySimilarSongs = json.optBoolean("autoplaySimilarSongs", d.autoplaySimilarSongs),
+                spotifyAlgorithm = json.optBoolean("spotifyAlgorithm", d.spotifyAlgorithm),
+                dontRepeatSuggestions = json.optBoolean("dontRepeatSuggestions", d.dontRepeatSuggestions),
                 audioCacheLimitMb = json.optInt("audioCacheLimitMb", d.audioCacheLimitMb).coerceIn(512, 32768),
                 preloadTracks = savedPreloadTracks.coerceIn(1, 20),
                 preloadOnMobile = json.optBoolean("preloadOnMobile", d.preloadOnMobile),
@@ -430,6 +451,7 @@ data class AppSettings(
                 scrobbleNowPlaying = json.optBoolean("scrobbleNowPlaying", d.scrobbleNowPlaying),
                 scrobblePrimaryArtistOnly = json.optBoolean("scrobblePrimaryArtistOnly", d.scrobblePrimaryArtistOnly),
                 lyricsTranslationLanguage = json.optString("lyricsTranslationLanguage", d.lyricsTranslationLanguage),
+                autoTranslateLyrics = json.optBoolean("autoTranslateLyrics", d.autoTranslateLyrics),
                 discordUseDetails = json.optBoolean("discordUseDetails", d.discordUseDetails),
                 discordShowAudioQuality = json.optBoolean("discordShowAudioQuality", d.discordShowAudioQuality),
                 discordAdvancedMode = json.optBoolean("discordAdvancedMode", d.discordAdvancedMode),

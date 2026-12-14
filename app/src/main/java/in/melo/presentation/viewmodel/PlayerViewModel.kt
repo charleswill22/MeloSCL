@@ -105,7 +105,7 @@ class PlayerViewModel(val model: MeloModel, private val scope: CoroutineScope) {
     fun entity(uri: String): Music? = entities[spotifyLongId(uri)]
     val likedSongs by lazy { Music(MeloModel.LIKED_SONGS, context.getString(R.string.liked_title), context.getString(R.string.liked_subtitle), MusicKind.Playlist) }
 
-    val cast = CastController(model) { sendToast(it) }
+    val cast = CastController.forModel(model) { sendToast(it) }
     val castRoutes get() = cast.castRoutes
     val selectedRoute get() = cast.selectedRoute
     val isRefreshingRoutes get() = cast.isRefreshingRoutes
@@ -144,14 +144,14 @@ class PlayerViewModel(val model: MeloModel, private val scope: CoroutineScope) {
 
     val stablePlayerState: StateFlow<StablePlayerState> =
         combine(model.player.state, model.favorites, mutableLyrics, cast.remotePlayback) { state, saved, lyrics, remote ->
-            val remoteTrack = remote?.let { state.queue.filter(Music::isLocalTrack).getOrNull(it.index) }
+            val remoteTrack = remote?.mediaId?.let { id -> state.queue.firstOrNull { it.id == id } ?: remote.track }
             val track = remoteTrack ?: state.track
             val current = lyrics.takeIf { it.songId == track?.id }
             StablePlayerState(
                 lyrics = current?.lyrics,
                 isLoadingLyrics = current?.loading == true,
                 currentSong = track?.let { it.toSong(it.id in saved) },
-                currentMediaItemIndex = if (remoteTrack != null) state.queue.indexOfFirst { it.id == remoteTrack.id } else state.index,
+                currentMediaItemIndex = remoteTrack?.let { t -> state.queue.indexOfFirst { it.id == t.id }.takeIf { it >= 0 } } ?: state.index,
                 isPlaying = remote?.isPlaying ?: state.playing,
                 playWhenReady = state.playWhenReady,
                 totalDuration = remote?.durationMs ?: state.durationMs.toLong(),
@@ -279,6 +279,17 @@ class PlayerViewModel(val model: MeloModel, private val scope: CoroutineScope) {
     private val mutableAlbumNavigation = MutableSharedFlow<Long>(extraBufferCapacity = 1)
     val albumNavigationRequests: SharedFlow<Long> = mutableAlbumNavigation.asSharedFlow()
 
+    /** An artist's picture: from a page already loaded, else from the artist's page header. */
+    private suspend fun artistPictureOf(artist: Music): String? {
+        model.details.value[artist.id]?.content?.item?.imageUrl?.takeIf(String::isNotBlank)?.let { return it }
+        val browseId = artist.id.removePrefix(`in`.melo.data.youtube.YTM_ARTIST_PREFIX)
+        if (browseId == artist.id || !browseId.startsWith("UC")) return null
+        return try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { `in`.melo.data.youtube.YouTubePages.artistPicture(browseId) }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { null }
+    }
+
     private suspend fun relations(song: Song): List<Music> = try {
         model.trackRelations(song.toMusic()).onEach(::register)
     } catch (cancelled: CancellationException) { throw cancelled }
@@ -301,6 +312,9 @@ class PlayerViewModel(val model: MeloModel, private val scope: CoroutineScope) {
     init {
         register(likedSongs)
         DownloadCenter.start(context)
+        // What a room says (added to its queue, only the host can do that) shows as Melo's own queue
+        // messages do, above any sheet that is open.
+        scope.launch { `in`.melo.together.Together.notices.collect { sendToast(context.getString(it.message, *it.args.toTypedArray())) } }
         uiPrefs.getString(KEY_QUALITY, null)?.let { saved ->
             runCatching { val json = org.json.JSONObject(saved); json.keys().forEach { measuredQuality[it] = json.getString(it) } }
         }
@@ -349,10 +363,22 @@ class PlayerViewModel(val model: MeloModel, private val scope: CoroutineScope) {
                 if (song != null) launch {
                     val related = relations(song)
                     if (stablePlayerState.value.currentSong?.id == song.id) {
+                        val artists = related.filter { it.kind == MusicKind.Artist }
                         mutableSlice.update { slice -> slice.copy(
-                            currentSongArtists = related.filter { it.kind == MusicKind.Artist }.map(Music::toArtist),
+                            currentSongArtists = artists.map(Music::toArtist),
                             currentSongAlbum = related.firstOrNull { it.kind == MusicKind.Album },
                         ) }
+                        // The song's links carry names only: the pictures (for the artist picker) come after.
+                        val missing = artists.filter { it.imageUrl.isNullOrBlank() }
+                        if (missing.isNotEmpty()) {
+                            val pictured = artists.map { artist ->
+                                if (!artist.imageUrl.isNullOrBlank()) artist
+                                else artistPictureOf(artist)?.let { artist.copy(imageUrl = it) } ?: artist
+                            }
+                            if (pictured != artists && stablePlayerState.value.currentSong?.id == song.id) {
+                                mutableSlice.update { it.copy(currentSongArtists = pictured.map(Music::toArtist)) }
+                            }
+                        }
                     }
                 }
             }
@@ -369,8 +395,13 @@ class PlayerViewModel(val model: MeloModel, private val scope: CoroutineScope) {
         .map { it.canRefreshRecommendations }
         .distinctUntilChanged()
         .stateIn(scope, SharingStarted.Eagerly, model.player.state.value.canRefreshRecommendations)
+    /** Where autoplay's songs begin in the queue, for the heading drawn above them. */
+    val autoplayFromId: StateFlow<String?> = model.player.state.map { it.autoplayFromId }.distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, null)
     val isRefreshingRecommendations: StateFlow<Boolean> get() = model.radioRefreshInProgress
     fun refreshRecommendations() = model.refreshRadioRecommendations()
+    fun chooseAutoplayStyle(id: String?) = model.setAutoplayStyle(id)
+    fun loadMoreAutoplay() = model.loadMoreAutoplay()
     fun nextSong() = if (casting) cast.next() else model.player.next()
     fun previousSong() = if (casting) cast.previous() else model.player.previous()
     /** The previous track itself, whatever the position in the current one (mini player swipe). */
@@ -383,8 +414,57 @@ class PlayerViewModel(val model: MeloModel, private val scope: CoroutineScope) {
     fun toggleFavorite() { stablePlayerState.value.currentSong?.let(::toggleFavoriteSpecificSong) }
     fun toggleFavoriteSpecificSong(song: Song) = model.toggleFavorite(song.toMusic())
 
+    private val mutableDisliked = MutableStateFlow(uiPrefs.getStringSet(KEY_DISLIKED, emptySet()).orEmpty().toSet())
+    init { `in`.melo.data.AutoplayQueue.disliked = mutableDisliked.value }
+    /**
+     * Tracks the listener rated down. Rating one down is also a dislike on the YouTube Music account when one
+     * is connected, which steers YouTube's own recommendations; here it keeps the track out of autoplay and
+     * radio. Only the track playing now is skipped, and only when the rating is added.
+     */
+    val dislikedIds: StateFlow<Set<String>> = mutableDisliked.asStateFlow()
+    fun toggleDislike(song: Song) {
+        val now = song.id !in mutableDisliked.value
+        val videoId = `in`.melo.data.youtube.SongInfoRepository.videoIdOf(song)
+        // A Spotify track is also kept out under the YouTube recording it plays from, which is what radios list.
+        val keys = setOfNotNull(song.id, videoId?.let { `in`.melo.data.youtube.YTM_TRACK_PREFIX + it })
+        mutableDisliked.update { if (now) it + keys else it - keys }
+        `in`.melo.data.AutoplayQueue.disliked = mutableDisliked.value
+        uiPrefs.edit { putStringSet(KEY_DISLIKED, mutableDisliked.value) }
+        if (now && song.id in model.favorites.value) model.toggleFavorite(song.toMusic())
+        videoId?.takeIf { `in`.melo.data.youtube.YouTubeAccount.signedIn }?.let { videoId ->
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                try { `in`.melo.data.youtube.YouTubeLibrary.rate(videoId, if (now) "like/dislike" else "like/removelike") }
+                catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (auth: `in`.melo.data.youtube.YouTubeAuthRequired) { /* the account is asked to sign in again by the next library call */ }
+                // The dislike stays on the device; the account takes it the next time it is changed.
+                catch (failure: java.io.IOException) {
+                    `in`.melo.data.diagnostics.DiagnosticLog.record("youtube-library", "dislike ${failure.javaClass.simpleName}")
+                }
+            }
+        }
+        if (now && stablePlayerState.value.currentSong?.id == song.id) nextSong()
+        sendToast(context.getString(if (now) R.string.song_menu_disliked else R.string.song_menu_dislike_removed))
+    }
+
+    private val mutableCachedIds = MutableStateFlow<Set<String>>(emptySet())
+    /** Whether the track has audio kept in the listening cache; read when a track's menu opens. */
+    fun refreshCachedAudio() {
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) { mutableCachedIds.value = AudioCache.entries(context).map { it.track.id }.toSet() }
+    }
+    val cachedAudioIds: StateFlow<Set<String>> = mutableCachedIds.asStateFlow()
+    fun removeSongFromCache(song: Song) {
+        AudioCache.remove(context, listOf(song.id))
+        mutableCachedIds.update { it - song.id }
+        sendToast(context.getString(R.string.song_menu_cache_removed))
+    }
+
     /** Adds whatever [item] holds to a local playlist, which accepts Spotify and local tracks alike. */
     fun addToLocalPlaylist(playlistId: String, item: Music) = withTracks(item) { tracks ->
+        model.localPlaylistStore.add(playlistId, tracks)
+        sendToast(context.getString(R.string.playlist_added))
+    }
+    /** Tracks picked together in the Library, added to a multi-service playlist in one go. */
+    fun addTracksToLocalPlaylist(playlistId: String, tracks: List<Music>) {
         model.localPlaylistStore.add(playlistId, tracks)
         sendToast(context.getString(R.string.playlist_added))
     }
@@ -447,15 +527,32 @@ class PlayerViewModel(val model: MeloModel, private val scope: CoroutineScope) {
     }
     fun addItemToQueue(item: Music) = withTracks(item) { tracks ->
         model.player.addToQueue(tracks)
-        sendToast(context.getString(R.string.queue_added))
+        if (!inRoomAsListener()) sendToast(context.getString(R.string.queue_added))
+    }
+    /** Tracks picked together in the Library, at the end of the queue. */
+    fun addTracksToQueue(tracks: List<Music>) {
+        if (tracks.isEmpty()) return
+        model.player.addToQueue(tracks)
+        if (!inRoomAsListener()) sendToast(context.resources.getQuantityString(R.plurals.library_bulk_queued, tracks.size, tracks.size))
+    }
+    /** Tracks picked together, each kept as a single download; device files need none. */
+    fun downloadTracks(tracks: List<Music>) {
+        val wanted = tracks.filterNot { it.isLocalTrack || it.id in downloads.value || it.id in downloadCollections.value }
+        if (wanted.isEmpty()) { sendToast(context.getString(R.string.library_bulk_nothing_to_download)); return }
+        wanted.forEach { downloadItem(it, quiet = true) }
+        sendToast(context.resources.getQuantityString(R.plurals.library_bulk_downloading, wanted.size, wanted.size))
     }
     fun addItemNext(item: Music) = withTracks(item) { tracks ->
         model.player.playNext(tracks)
-        sendToast(context.getString(R.string.queue_next))
+        if (!inRoomAsListener()) sendToast(context.getString(R.string.queue_next))
     }
+
+    /** In a room someone else hosts, the room answers instead: added to its queue, or why not. */
+    private fun inRoomAsListener() = `in`.melo.together.Together.state.value.following
 
     /** Generating a radio takes a moment: say so, then open it once it starts playing. */
     fun startRadio(item: Music, open: (Music) -> Unit) {
+        if (inRoomAsListener()) { `in`.melo.together.Together.notice(R.string.together_host_controls); return }
         sendToast(context.getString(R.string.radio_preparing))
         model.loadRadio(item, open)
     }
@@ -487,11 +584,11 @@ class PlayerViewModel(val model: MeloModel, private val scope: CoroutineScope) {
     // Queue -------------------------------------------------------------------------------------
     fun addSongToQueue(song: Song) {
         model.player.addToQueue(listOf(song.toMusic()))
-        sendToast(context.getString(R.string.queue_added))
+        if (!inRoomAsListener()) sendToast(context.getString(R.string.queue_added))
     }
     fun addSongNextToQueue(song: Song) {
         model.player.playNext(listOf(song.toMusic()))
-        sendToast(context.getString(R.string.queue_next))
+        if (!inRoomAsListener()) sendToast(context.getString(R.string.queue_next))
     }
 
     fun removeSongFromQueue(songId: String) {
@@ -593,7 +690,7 @@ class PlayerViewModel(val model: MeloModel, private val scope: CoroutineScope) {
      * Keeps the tracks of [item] on this device. Spotify and YouTube Music tracks alike are saved
      * as their YouTube Music file, so no Spotify account setting decides it.
      */
-    fun downloadItem(item: Music) {
+    fun downloadItem(item: Music, quiet: Boolean = false) {
         if (item.id in downloadJobs) return
         val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
@@ -603,7 +700,7 @@ class PlayerViewModel(val model: MeloModel, private val scope: CoroutineScope) {
                 DownloadCenter.enqueue(context, item, tracks) {
                     sendToast(context.getString(R.string.download_failed, item.title))
                 }
-                sendToast(context.getString(R.string.download_started))
+                if (!quiet) sendToast(context.getString(R.string.download_started))
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { sendToast(context.getString(R.string.download_failed, item.title)) }
             finally {
@@ -649,7 +746,10 @@ class PlayerViewModel(val model: MeloModel, private val scope: CoroutineScope) {
     fun freeStorageBytes(): Long = context.noBackupFilesDir.usableSpace
 
     // Backup ------------------------------------------------------------------------------------
-    private val backups by lazy { BackupManager(context, model.pinnedStoreForBackup, model.localPlaylistStore) }
+    private val backups by lazy { BackupManager(
+        context, model.pinnedStoreForBackup, model.localPlaylistStore, model.libraryPrefs,
+        BackupManager.DeviceLikes({ model.deviceLikesForBackup }, model::restoreDeviceLikes), model.listeningHistory,
+    ) }
     suspend fun exportBackup(): String = backups.export(searchHistory.value)
     suspend fun restoreBackup(content: String) {
         writeHistory(backups.restore(content))
@@ -744,6 +844,7 @@ class PlayerViewModel(val model: MeloModel, private val scope: CoroutineScope) {
         private const val KEY_HISTORY = "search_history"
         private const val KEY_HISTORY_ITEMS = "search_history_items"
         private const val KEY_LYRICS_OFFSET = "lyrics_offset_"
+        private const val KEY_DISLIKED = "disliked_tracks"
         const val KEY_PLAYLIST_SORT = "playlist_sort_"
         private const val KEY_QUALITY = "measured_quality"
         private const val MAX_HISTORY = 30

@@ -44,6 +44,7 @@ fun ImportPlaylistDialog(model: MeloModel, onDismiss: () -> Unit, onImported: (M
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val failed = stringResource(R.string.import_failed)
+    val permissionDenied = stringResource(R.string.import_folder_permission)
     var link by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -62,6 +63,14 @@ fun ImportPlaylistDialog(model: MeloModel, onDismiss: () -> Unit, onImported: (M
             model.importCsv(text, name)
         }
     }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) run { model.importFolder(uri) }
+    }
+    // Folder tracks come from MediaStore, which answers nothing without the audio permission.
+    val audioPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) { model.refreshLocalTracks(); folderPicker.launch(null) }
+        else error = permissionDenied
+    }
     MeloAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(stringResource(R.string.playlist_import)) },
@@ -70,6 +79,16 @@ fun ImportPlaylistDialog(model: MeloModel, onDismiss: () -> Unit, onImported: (M
                 MeloButton(
                     text = stringResource(R.string.import_from_file),
                     onClick = { picker.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/csv", "*/*")) },
+                    enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                    size = MeloButtonSize.Medium,
+                    style = MeloButtonStyle.Outlined,
+                )
+                MeloButton(
+                    text = stringResource(R.string.import_from_folder),
+                    onClick = {
+                        if (model.localLibrary.hasPermission()) folderPicker.launch(null)
+                        else audioPermission.launch(`in`.melo.data.LocalLibrary.PERMISSION)
+                    },
                     enabled = !busy, modifier = Modifier.fillMaxWidth(),
                     size = MeloButtonSize.Medium,
                     style = MeloButtonStyle.Outlined,
@@ -169,8 +188,25 @@ fun DeletePlaylistDialog(model: MeloModel, item: Music, onDismiss: () -> Unit, o
     )
 }
 
+/**
+ * Reads a picked playlist file. A playlist of tens of thousands of tracks is a few megabytes,
+ * so anything far past [MAX_PLAYLIST_FILE_BYTES] is the wrong file (a song, a video) and is
+ * refused before it is read into memory.
+ */
 private fun readText(context: android.content.Context, uri: Uri): String =
-    context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } ?: error("Unreadable file")
+    context.contentResolver.openInputStream(uri)?.use { stream ->
+        val buffer = java.io.ByteArrayOutputStream()
+        val chunk = ByteArray(64 * 1024)
+        while (true) {
+            val read = stream.read(chunk)
+            if (read < 0) break
+            buffer.write(chunk, 0, read)
+            check(buffer.size() <= MAX_PLAYLIST_FILE_BYTES) { "Not a playlist file" }
+        }
+        buffer.toByteArray().decodeToString()
+    } ?: error("Unreadable file")
+
+private const val MAX_PLAYLIST_FILE_BYTES = 16 * 1024 * 1024
 
 private fun displayName(context: android.content.Context, uri: Uri): String =
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->

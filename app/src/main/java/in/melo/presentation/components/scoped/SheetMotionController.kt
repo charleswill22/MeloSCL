@@ -24,7 +24,9 @@ internal class SheetMotionController(
     private val expansionFraction: Animatable<Float, AnimationVector1D>,
     private val mutex: MutatorMutex,
     private val defaultAnimationSpec: AnimationSpec<Float>,
-    private val expandedY: Float = 0f
+    private val expandedY: Float = 0f,
+    /** The side player: every move ends open, so a collapse leaves it where it is. */
+    private val pinnedOpen: Boolean = false,
 ) {
     suspend fun animateTo(
         targetExpanded: Boolean,
@@ -33,8 +35,9 @@ internal class SheetMotionController(
         animationSpec: AnimationSpec<Float> = defaultAnimationSpec,
         initialVelocity: Float = 0f
     ) {
-        val targetFraction = if (canExpand && targetExpanded) 1f else 0f
-        val targetY = if (targetExpanded) expandedY else collapsedY
+        val open = targetExpanded || pinnedOpen
+        val targetFraction = if (pinnedOpen || (canExpand && open)) 1f else 0f
+        val targetY = if (open) expandedY else collapsedY
         val velocityScale = (collapsedY - expandedY).coerceAtLeast(1f)
 
         if (
@@ -73,8 +76,8 @@ internal class SheetMotionController(
 
     suspend fun snapTo(translationYValue: Float, expansionFractionValue: Float) {
         mutex.mutate {
-            translationY.snapTo(translationYValue)
-            expansionFraction.snapTo(expansionFractionValue)
+            translationY.snapTo(if (pinnedOpen) expandedY else translationYValue)
+            expansionFraction.snapTo(if (pinnedOpen) 1f else expansionFractionValue)
         }
     }
 

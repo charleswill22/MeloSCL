@@ -80,6 +80,7 @@ private val SOUNDCLOUD_COOKIE_ORIGINS = listOf(
     "https://api-v2.soundcloud.com",
 )
 private val TOKEN_COOKIE_NAMES = setOf("oauth_token", "sc_oauth_token", "access_token")
+private val REFRESH_TOKEN_COOKIE_NAMES = setOf("oauth_refresh_token", "refresh_token", "sc_refresh_token")
 
 private fun cleanTokenCandidate(raw: String?): String? {
     if (raw.isNullOrBlank()) return null
@@ -105,6 +106,24 @@ private fun soundCloudOAuthCookie(): String? {
     val cm = CookieManager.getInstance()
     for (origin in SOUNDCLOUD_COOKIE_ORIGINS) {
         extractCookieToken(cm.getCookie(origin))?.let { return it }
+    }
+    return null
+}
+
+private fun soundCloudRefreshCookie(): String? {
+    val cm = CookieManager.getInstance()
+    for (origin in SOUNDCLOUD_COOKIE_ORIGINS) {
+        val header = cm.getCookie(origin) ?: continue
+        for (part in header.split(';')) {
+            val idx = part.indexOf('=')
+            if (idx <= 0) continue
+            val name = part.substring(0, idx).trim().lowercase()
+            if (name in REFRESH_TOKEN_COOKIE_NAMES) {
+                val raw = part.substring(idx + 1).trim().trim('"')
+                val decoded = runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+                if (decoded.length >= 12 && decoded != "null") return decoded
+            }
+        }
     }
     return null
 }
@@ -165,13 +184,14 @@ fun SoundCloudSignInScreen(model: MeloModel, navController: NavHostController) {
 
     fun submitToken(rawToken: String, isAuto: Boolean) {
         val clean = cleanTokenCandidate(rawToken) ?: return
+        val refreshTok = soundCloudRefreshCookie()
         scope.launch(Dispatchers.Main.immediate) {
             if (checking) return@launch
             if (isAuto && !triedTokens.add(clean)) return@launch
             checking = true
             error = null
             try {
-                model.connectSoundCloud(clean)
+                model.connectSoundCloud(clean, refreshTok)
                 navController.popBackStack()
             } catch (cancelled: CancellationException) {
                 throw cancelled

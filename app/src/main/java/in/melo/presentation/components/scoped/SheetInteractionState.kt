@@ -138,7 +138,21 @@ private class PlayerSheetDynamicShape(
     private val bottomRadiusProvider: () -> Dp,
     private val useCircularMiniPlayerCapsuleProvider: () -> Boolean,
     private val useSmoothShapeProvider: () -> Boolean
-) : Shape {
+) : Shape, `in`.melo.ui.glass.backdrop.effects.LensCornerRadiiProvider {
+    override fun lensCornerRadiiPx(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density
+    ): FloatArray {
+        if (useCircularMiniPlayerCapsuleProvider()) {
+            val radiusPx = minOf(size.height / 2f, size.width / 2f)
+            return floatArrayOf(radiusPx, radiusPx, radiusPx, radiusPx)
+        }
+        val topRadiusPx = with(density) { topRadiusProvider().nonNegative().toPx() }
+        val bottomRadiusPx = with(density) { bottomRadiusProvider().nonNegative().toPx() }
+        return floatArrayOf(topRadiusPx, topRadiusPx, bottomRadiusPx, bottomRadiusPx)
+    }
+
     override fun createOutline(
         size: Size,
         layoutDirection: LayoutDirection,

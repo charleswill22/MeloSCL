@@ -24,6 +24,10 @@
          A normal permission, granted at install. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <!-- Tap to Listen: a room link handed over NFC. Melo installs and runs without NFC. -->
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
+    <uses-feature android:name="android.hardware.nfc.hce" android:required="false" />
 
     <!-- Voice requests such as "play X on Melo" reach the media session's search, not an activity. -->
     <application
@@ -35,6 +39,7 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.Melo"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:usesCleartextTraffic="false">
         <!-- Start disabled until Melo reads the persisted privacy preference in Application.onCreate. -->
         <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
@@ -61,12 +66,35 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+        <!-- Answers as an NFC tag holding a room link, only while the room's Share sheet is open. -->
+        <service android:name=".together.TogetherTagService"
+            android:exported="true" android:permission="android.permission.BIND_NFC_SERVICE">
+            <intent-filter>
+                <action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE" />
+            </intent-filter>
+            <meta-data android:name="android.nfc.cardemulation.host_apdu_service" android:resource="@xml/together_tag" />
+        </service>
         <service android:name=".playback.MeloDownloadService"
             android:exported="false" android:foregroundServiceType="dataSync" />
         <meta-data android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
             android:value="in.melo.playback.CastOptionsProvider" />
         <receiver android:name="androidx.mediarouter.media.MediaTransferReceiver" android:exported="true" />
-        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
+        <!-- Samsung Modes & Routines (and similar) discover players via a static MEDIA_BUTTON receiver. -->
+        <receiver android:name=".playback.MeloMediaButtonReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
+        <!-- Turning, resizing or folding the window keeps the activity: the layout reflows from the
+             window's new size instead of the app rebuilding and losing its place. -->
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density">
+            <!-- Legacy music-player selector used by some launchers, widgets and automation apps. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MUSIC_PLAYER" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.APP_MUSIC" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -94,12 +122,38 @@
                 <data android:scheme="https" android:host="m.soundcloud.com" />
                 <data android:scheme="https" android:host="on.soundcloud.com" />
             </intent-filter>
+            <!-- Melo Together room links: melo://together/<CODE>?server=<server>. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="melo" android:host="together" />
+            </intent-filter>
+            <!-- The public Together server's invite links open Melo straight away (App Links: the
+                 server serves /.well-known/assetlinks.json naming this app and its key). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="melo-together.onrender.com" android:pathPrefix="/invite/" />
+            </intent-filter>
+            <!-- A room link read from a tag or a sharing phone: any Together server's invite page. -->
+            <intent-filter>
+                <action android:name="android.nfc.action.NDEF_DISCOVERED" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="https" android:host="*" android:pathPrefix="/invite/" />
+                <data android:scheme="http" android:host="*" android:pathPrefix="/invite/" />
+            </intent-filter>
             <intent-filter android:label="@string/share_spotify_link">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+        <!-- The Cast notification's target: brings Melo's task forward instead of recreating it. -->
+        <activity android:name=".playback.CastNotificationTrampoline" android:exported="false"
+            android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay" />
         <!-- One launcher entry per app icon; Settings › Appearance enables exactly one. -->
         <activity-alias android:name=".LauncherMint" android:targetActivity=".MainActivity"
             android:enabled="true" android:exported="true"

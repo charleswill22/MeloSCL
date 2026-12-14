@@ -61,7 +61,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -218,7 +217,7 @@ internal fun LyricsShareSheet(request: LyricsShareRequest, onDismiss: () -> Unit
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .heightIn(max = (LocalConfiguration.current.screenHeightDp * SHEET_SCREEN_SHARE).dp)
+                        .heightIn(max = `in`.melo.sharedui.adaptive.currentWindowLayout.height * SHEET_SCREEN_SHARE)
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp)
                         .navigationBarsPadding()
@@ -272,7 +271,7 @@ internal fun LyricsShareSheet(request: LyricsShareRequest, onDismiss: () -> Unit
                     // comes out wide, a full verse narrow. Sized off the screen's height so the
                     // whole sheet, actions and all, fits.
                     val ratio = bitmap?.let { it.width.toFloat() / it.height } ?: (9f / 16f)
-                    val previewH = (LocalConfiguration.current.screenHeightDp * PREVIEW_SCREEN_SHARE).dp
+                    val previewH = `in`.melo.sharedui.adaptive.currentWindowLayout.height * PREVIEW_SCREEN_SHARE
                     val cardDescription = stringResource(R.string.lyrics_share_card_description)
                     val preview = Modifier
                         .fillMaxWidth(0.92f)
