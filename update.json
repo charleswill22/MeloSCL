@@ -1,15 +1,15 @@
 {
-    "tag_name":  "v1.5.0-beta.1",
+    "tag_name":  "v1.5.0-beta.2",
     "draft":  false,
     "prerelease":  true,
-    "html_url":  "https://github.com/charleswill22/MeloSCL/releases/tag/v1.5.0-beta.1",
-    "body":  "## Novidades da v1.5.0-beta.1\n\n### Base atualizada para o Melo 1.5.0 + melhorias recentes\n- **Melo Together:** ouça música em sincronia com amigos em salas compartilhadas com código QR e links de convite.\n- **Novos temas:** adicionados os temas **Google / Dial** e **Neo-Brutalism**, preservando a identidade Verde+Laranja do MeloSCL.\n- **Add-on Muzo integrado** e fallback automático entre add-ons/JioSaavn quando o YouTube recusar uma faixa.\n- **Biblioteca renovada:** aba **Curtidas** separada de volta, filtro por fonte (incluindo **SoundCloud**), ordenação personalizada, seleção em lote, página de **Músicas Baixadas**, importar pasta como playlist e seguir artistas do YouTube Music.\n- **Curtidas do SoundCloud offline:** mesmo quando o SoundCloud estiver desconectado, a playlist **Curtidas do SoundCloud** continua listada exibindo somente as músicas baixadas.\n- **Pesquisa aprimorada:** novo layout com Resultado Principal, seções organizadas e aba Vídeos, mantendo os botões rápidos de **Spotify**, **SoundCloud** e **YouTube Music** no topo.\n- **Player, Cast e Auto:** Cast para YouTube Music e add-ons, tradução automática de letras, correções de crashes da 1.4.1, QuickJS 1.1.3, recuperação de player travado e melhorias no Android Auto (com SoundCloud preservado).",
+    "html_url":  "https://github.com/charleswill22/MeloSCL/releases/tag/v1.5.0-beta.2",
+    "body":  "## Novidades da v1.5.0-beta.2\n\n- **Distorção Liquid Glass no Mini Player:** adicionado suporte à refração de lente estilo iOS no fundo do mini player, agora distorcendo o conteúdo atrás dele mesmo quando o desfoque estiver desabilitado.\n- **Verificação de atualizações instantânea:** adicionado cache-buster na leitura do manifesto (update.json) para detectar novas versões imediatamente sem aguardar o cache de 5 minutos da CDN.",
     "assets":  [
                    {
-                       "name":  "MeloSCL-v1.5.0-beta.1.apk",
-                       "browser_download_url":  "https://github.com/charleswill22/MeloSCL/releases/download/v1.5.0-beta.1/MeloSCL-v1.5.0-beta.1.apk",
-                       "size":  124432787,
-                       "digest":  "sha256:2c89229d22822397964418eed3cedfa52d12ed29d589d439ad4681cce3a441a2",
+                       "name":  "MeloSCL-v1.5.0-beta.2.apk",
+                       "browser_download_url":  "https://github.com/charleswill22/MeloSCL/releases/download/v1.5.0-beta.2/MeloSCL-v1.5.0-beta.2.apk",
+                       "size":  124432783,
+                       "digest":  "sha256:eb6488b019024bfe769b8ebccd9090cc7d4c2f1fddb3f9e0ccc9dfe284fe77f4",
                        "state":  "uploaded"
                    }
                ]
