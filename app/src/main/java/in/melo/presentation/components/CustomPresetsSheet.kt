@@ -162,21 +162,21 @@ private fun CustomPresetItem(
         }
         
         Row {
-             IconButton(onClick = onPinClick) {
+             `in`.melo.presentation.components.MeloRowIconButton(onClick = onPinClick) {
                 Icon(
                     imageVector = if (isPinned) MeloIcons.Star else MeloIcons.StarBorder,
                     contentDescription = if (isPinned) stringResource(R.string.equalizer_presets_cd_unpin) else stringResource(R.string.equalizer_presets_cd_pin),
                     tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            IconButton(onClick = onRenameClick) {
+            `in`.melo.presentation.components.MeloRowIconButton(onClick = onRenameClick) {
                 Icon(
                     imageVector = MeloIcons.Edit,
                     contentDescription = stringResource(R.string.equalizer_presets_cd_rename),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            IconButton(onClick = onDeleteClick) {
+            `in`.melo.presentation.components.MeloRowIconButton(onClick = onDeleteClick) {
                 Icon(
                     imageVector = MeloIcons.Delete,
                     contentDescription = stringResource(R.string.equalizer_presets_cd_delete),

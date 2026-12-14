@@ -31,7 +31,9 @@ object AppLocales {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return base
         val language = SettingsStore.get(base).settings.value.language
         if (language == AppSettings.LANGUAGE_SYSTEM) return base
-        val configuration = Configuration(base.resources.configuration).apply { setLocale(Locale.forLanguageTag(language)) }
+        // Only the language is overridden: the window's size and orientation keep following the
+        // system when it turns or resizes without the activity being rebuilt.
+        val configuration = Configuration().apply { setLocale(Locale.forLanguageTag(language)) }
         return base.createConfigurationContext(configuration)
     }
 }

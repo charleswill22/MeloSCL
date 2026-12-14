@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.components
 
+import `in`.melo.ui.theme.MeloMotion
 import `in`.melo.presentation.components.player.LyricsHeaderArtCorner
 import `in`.melo.presentation.components.player.MorphPart
 import `in`.melo.presentation.components.player.lyricsMorphHeader
@@ -110,7 +111,7 @@ internal fun LyricsHeader(
         AnimatedContent(
             targetState = song,
             contentKey = { it?.id },
-            transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(200)) },
+            transitionSpec = { fadeIn(tween(MeloMotion.Standard)) togetherWith fadeOut(tween(MeloMotion.Standard)) },
             modifier = Modifier.weight(1f),
             label = "lyricsHeaderSong",
         ) { shown ->
@@ -372,8 +373,8 @@ internal fun LyricsTransport(
                 AnimatedContent(
                     targetState = showPause,
                     transitionSpec = {
-                        (fadeIn(tween(160)) + androidx.compose.animation.scaleIn(initialScale = 0.6f, animationSpec = tween(220)))
-                            .togetherWith(fadeOut(tween(120)) + androidx.compose.animation.scaleOut(targetScale = 0.6f, animationSpec = tween(160)))
+                        (fadeIn(tween(MeloMotion.Fast)) + androidx.compose.animation.scaleIn(initialScale = 0.6f, animationSpec = tween(MeloMotion.Standard)))
+                            .togetherWith(fadeOut(tween(MeloMotion.Fast)) + androidx.compose.animation.scaleOut(targetScale = 0.6f, animationSpec = tween(MeloMotion.Fast)))
                     },
                     label = "lyricsPlayPause",
                 ) { pause ->

@@ -14,6 +14,7 @@ import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import `in`.melo.sharedui.theme.sharedTypography
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -21,7 +22,7 @@ import `in`.melo.R
 
 // Bundled fonts: no network request or Google Play Services needed for typography.
 // Bundled SF Pro Display weights, used consistently across Melo.
-val MeloSans = FontFamily(
+private val SfProDisplay = FontFamily(
     Font(R.font.sf_pro_display_regular, FontWeight.Normal),
     Font(R.font.sf_pro_display_medium, FontWeight.Medium),
     Font(R.font.sf_pro_display_semibold, FontWeight.SemiBold),
@@ -37,12 +38,19 @@ val DotMatrixFamily = FontFamily(Font(
     )
 ))
 
+/**
+ * The app's sans: SF Pro in melo's design, the phone's own Material font (Roboto, or Google
+ * Sans on phones that ship it) in the Material design, so text that names the family itself
+ * still follows the theme.
+ */
+val MeloSans: FontFamily get() = if (MeloDesign.material) FontFamily.Default else SfProDisplay
+
 // Compatibility aliases keep existing screens on the same type system.
-val GoogleSansRounded = MeloSans
-val MontserratFamily = MeloSans
+val GoogleSansRounded: FontFamily get() = MeloSans
+val MontserratFamily: FontFamily get() = MeloSans
 
 private fun sans(size: Int, height: Int, weight: FontWeight = FontWeight.Normal, spacing: Float = 0f) = TextStyle(
-    fontFamily = MeloSans, fontSize = size.sp, lineHeight = height.sp,
+    fontFamily = SfProDisplay, fontSize = size.sp, lineHeight = height.sp,
     fontWeight = weight, letterSpacing = spacing.sp,
     platformStyle = PlatformTextStyle(includeFontPadding = false),
 )
@@ -63,23 +71,16 @@ private fun sans(size: Int, height: Int, weight: FontWeight = FontWeight.Normal,
  * - bodyLarge / bodyMedium: running text and a row's second line.
  * - bodySmall / labelMedium / labelSmall: captions, metadata and badges.
  */
-val Typography = Typography(
-    displayLarge = sans(38, 44, FontWeight.Bold, -0.6f),
-    displayMedium = sans(34, 41, FontWeight.Bold, -0.4f),
-    displaySmall = sans(34, 41, FontWeight.Bold, -0.4f),
-    headlineLarge = sans(34, 41, FontWeight.Bold, -0.4f),
-    headlineMedium = sans(28, 34, FontWeight.Bold, -0.3f),
-    headlineSmall = sans(22, 28, FontWeight.Bold, -0.25f),
-    titleLarge = sans(20, 25, FontWeight.Bold, -0.2f),
-    titleMedium = sans(17, 22, FontWeight.SemiBold, -0.2f),
-    titleSmall = sans(15, 20, FontWeight.SemiBold, -0.1f),
-    bodyLarge = sans(16, 22, spacing = -0.1f),
-    bodyMedium = sans(14, 19),
-    bodySmall = sans(12, 16),
-    labelLarge = sans(15, 20, FontWeight.SemiBold, -0.1f),
-    labelMedium = sans(13, 18, FontWeight.Medium),
-    labelSmall = sans(11, 13, FontWeight.SemiBold, 0.1f),
-)
+val Typography = sharedTypography(SfProDisplay)
+
+/** The Neo-Brutalism type scale: Melo's sizes, set heavier (see [brutalTypography]). */
+val BrutalTypography = brutalTypography(Typography)
+
+/**
+ * Material 3's type scale, used in the Material design: the baseline scale from the Material
+ * guidelines in the phone's own font.
+ */
+val MaterialTypography = androidx.compose.material3.Typography()
 
 /**
  * Font sizes for text that sets its size apart from a [Typography] role, such as a style
@@ -97,6 +98,8 @@ object MeloTextSize {
     val BodyLarge = 16.sp
     val Title = 17.sp
     val Heading = 20.sp
+    /** Monospace room / invite codes (Together). */
+    val Code = 26.sp
     val LyricLine = 30.sp
     val Display = 34.sp
 }

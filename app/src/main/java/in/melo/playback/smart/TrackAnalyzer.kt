@@ -130,6 +130,16 @@ class TrackAnalyzer(private val context: Context, private val cache: AutomixAudi
     private val resolver by lazy { context.contentResolver }
 
     private val results = ConcurrentHashMap<String, TrackAnalysis>()
+
+    /**
+     * When each result was last asked for, so [trimResults] keeps the ones in use.
+     *
+     * Results were kept for the life of the process. Each holds a track's curves and beat
+     * grids, and a radio session of a few hundred tracks held them all, which on a 256 MB
+     * heap was enough to run out of memory mid-playback. Only the tracks around the
+     * transition are ever read; the rest are a disk read away in [store].
+     */
+    private val lastUsed = ConcurrentHashMap<String, Long>()
     private val running = ConcurrentHashMap.newKeySet<String>()
     private val sourceAnalysisUris = ConcurrentHashMap<String, Uri>()
     private val sourceResolutions = ConcurrentHashMap.newKeySet<String>()
@@ -221,7 +231,30 @@ class TrackAnalyzer(private val context: Context, private val cache: AutomixAudi
      * block. Returns an empty analysis for anything not yet finished, which
      * [assessTransitionTier] reads as no evidence rather than as a failure.
      */
-    fun analysisFor(trackId: String): TrackAnalysis = results[trackId] ?: TrackAnalysis(trackId = trackId)
+    fun analysisFor(trackId: String): TrackAnalysis {
+        val known = results[trackId] ?: return TrackAnalysis(trackId = trackId)
+        lastUsed[trackId] = System.nanoTime()
+        return known
+    }
+
+    /**
+     * Drops the results asked for longest ago once more than [MAX_RESULTS] are held. A
+     * dropped track can be restored from disk again ([restoreAttempted] forgets it), and
+     * nothing still being analysed is touched.
+     */
+    private fun trimResults() {
+        val excess = results.size - MAX_RESULTS
+        if (excess <= 0) return
+        results.keys
+            .filter { it !in running && it !in provisional }
+            .sortedBy { lastUsed[it] ?: 0L }
+            .take(excess)
+            .forEach { trackId ->
+                results.remove(trackId)
+                lastUsed.remove(trackId)
+                restoreAttempted.remove(trackId)
+            }
+    }
 
     /**
      * Looks [trackId] up on disk, once, off the playback thread.
@@ -282,6 +315,8 @@ class TrackAnalyzer(private val context: Context, private val cache: AutomixAudi
      */
     fun request(trackId: String, uri: Uri, durationSeconds: Double) {
         if (trackId.isBlank()) return
+        lastUsed[trackId] = System.nanoTime()
+        trimResults()
         // Before anything else this would spend: [analysisUriFor] alone can put
         // a catalogue match on the network for a track the party will never
         // mix. See [stopped].
@@ -1494,6 +1529,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AutomixAudi
         headSkipLogged.clear()
         provisional.clear()
         restoreAttempted.clear()
+        lastUsed.clear()
         shortDecodes.clear()
         badRenditions.clear()
         triedRenditions.clear()
@@ -1504,6 +1540,9 @@ class TrackAnalyzer(private val context: Context, private val cache: AutomixAudi
 
     private companion object {
         const val TAG = "MeloTrackAnalyzer"
+
+        /** Results held in memory at once; see [lastUsed]. Far more than a queue's lookahead. */
+        const val MAX_RESULTS = 48
 
         /**
          * What an unmeasured instant reads as. Below the policy's VOCAL_ACTIVE_THRESHOLD by

@@ -8,6 +8,15 @@
  */
 package `in`.melo.presentation.components.player
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.compositeOver
+import `in`.melo.ui.glass.surfaceEdgeColor
+import `in`.melo.ui.glass.solidControlGround
+import `in`.melo.ui.glass.frostControlVeil
+import `in`.melo.ui.glass.controlSurfaceStyle
+import `in`.melo.ui.glass.backdrop.effects.blur
+import `in`.melo.ui.glass.backdrop.drawBackdrop
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.luminance
@@ -37,6 +46,8 @@ import androidx.compose.material3.ColorScheme
 // import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState // Removed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +65,7 @@ import `in`.melo.presentation.viewmodel.PlayerSheetState
 import kotlinx.collections.immutable.ImmutableList
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import `in`.melo.presentation.components.ToggleSegmentButton
+import `in`.melo.ui.theme.brutalSurface
 
 // The transport: play, pause and skip, the toggle row under them, and the skip prediction for the cover carousel.
 // Split out of FullPlayerContent.kt; behaviour unchanged.
@@ -80,6 +92,8 @@ internal fun FullPlayerControlsSection(
     onShuffleToggle: () -> Unit,
     onRepeatToggle: () -> Unit,
     onFavoriteToggle: () -> Unit,
+    autoplayOnProvider: () -> Boolean = { false },
+    onAutoplayToggle: () -> Unit = {},
     /** Extra room under the transport, granted by a tall screen. */
     toggleGap: Dp = 0.dp,
 ) {
@@ -135,7 +149,9 @@ internal fun FullPlayerControlsSection(
                 isFavoriteProvider = isFavoriteProvider,
                 onShuffleToggle = onShuffleToggle,
                 onRepeatToggle = onRepeatToggle,
-                onFavoriteToggle = onFavoriteToggle
+                onFavoriteToggle = onFavoriteToggle,
+                autoplayOn = autoplayOnProvider(),
+                onAutoplayToggle = onAutoplayToggle,
             )
         }
     }
@@ -192,6 +208,9 @@ internal val LocalPlayerGlassBackdrop = compositionLocalOf<Backdrop?> { null }
 /** The frost under the player's clear glass: a touch, so the cover's colour comes through whole. */
 private const val PLAYER_GLASS_BLUR_DP = 10f
 
+/** Frost's blur under the player's buttons: enough that the cover reads as colour only. */
+private const val PLAYER_FROST_BLUR_DP = 20f
+
 /**
  * The player's buttons and dock. Over the recorded artwork backdrop they are clear glass, whose
  * rim brightens and saturates the colour under it; elsewhere (no backdrop, Solid surfaces, or
@@ -199,12 +218,38 @@ private const val PLAYER_GLASS_BLUR_DP = 10f
  */
 @Composable
 internal fun Modifier.playerDockGlass(shape: Shape, dark: Boolean, veil: Color = Color.Transparent): Modifier {
+    if (`in`.melo.ui.theme.isMaterialDesign()) return this.materialPlayerContainer(shape, dark, veil)
+    if (`in`.melo.ui.theme.isBrutalDesign()) return this.brutalPlayerContainer(shape)
     val backdrop = LocalPlayerGlassBackdrop.current
-    if (backdrop != null && shape is CornerBasedShape && isClearGlassSupported() &&
-        LocalMeloSurface.current.style != MeloSurfaceStyle.SOLID
-    ) {
+    val edge = surfaceEdgeColor(dark)
+    when (controlSurfaceStyle()) {
+        MeloSurfaceStyle.SOLID -> return this
+            .clip(shape)
+            .background(solidControlGround(dark), shape)
+            .border(0.5.dp, edge, shape)
+        MeloSurfaceStyle.FROST -> {
+            // Matte: the cover blurred well past reading, under an even veil, and a hairline.
+            val fill = veil.compositeOver(frostControlVeil(dark))
+            if (backdrop == null) return this.clip(shape).background(fill, shape).border(0.5.dp, edge, shape)
+            val blurPx = with(LocalDensity.current) { PLAYER_FROST_BLUR_DP.dp.toPx() }
+            return this
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { shape },
+                    effects = { blur(blurPx) },
+                    highlight = null,
+                    shadow = null,
+                    onDrawSurface = { drawRect(fill) },
+                )
+                .border(0.5.dp, edge, shape)
+                .clip(shape)
+        }
+        MeloSurfaceStyle.GLASS -> Unit
+    }
+    if (backdrop != null && shape is CornerBasedShape && isClearGlassSupported()) {
         return this
-            .clearLiquidGlass(shape = shape, backdrop = backdrop, blurDp = PLAYER_GLASS_BLUR_DP, dark = dark, surfaceColor = veil)
+            .clearLiquidGlass(shape = shape, backdrop = backdrop,
+                blurDp = if (`in`.melo.ui.glass.LocalMeloSurface.current.blurOff) 0f else PLAYER_GLASS_BLUR_DP, dark = dark, surfaceColor = veil)
             .clip(shape)
     }
     val fill = if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.55f)
@@ -221,6 +266,42 @@ internal fun Modifier.playerDockGlass(shape: Shape, dark: Boolean, veil: Color =
         .background(sheen)
         .border(BorderStroke(0.75.dp, rim), shape)
 }
+
+/**
+ * Google's player buttons: a flat tonal container from the player's own colour scheme, with no rim
+ * or sheen. When the caller asks for the other brightness than the scheme's (white glyphs over the
+ * cover), the container follows that ask so the glyph still reads.
+ */
+@Composable
+private fun Modifier.materialPlayerContainer(shape: Shape, dark: Boolean, veil: Color): Modifier {
+    val scheme = LocalMaterialTheme.current
+    val schemeDark = scheme.surface.luminance() < 0.5f
+    val base = when {
+        dark == schemeDark -> scheme.surfaceContainerHighest
+        dark -> scheme.inverseSurface
+        else -> scheme.inverseOnSurface
+    }
+    val fill = veil.compositeOver(base.copy(alpha = MATERIAL_PLAYER_CONTAINER_ALPHA))
+    return this.clip(shape).background(fill, shape)
+}
+
+/**
+ * Neo-Brutalism's player buttons: a solid raised block on the paper, outlined in ink with a small
+ * hard shadow, like a key on a physical device.
+ */
+@Composable
+private fun Modifier.brutalPlayerContainer(shape: Shape): Modifier {
+    val scheme = LocalMaterialTheme.current
+    return this.brutalSurface(
+        shape = shape,
+        fill = scheme.surfaceContainer,
+        borderColor = scheme.outline,
+        shadow = `in`.melo.ui.theme.BrutalTokens.ShadowSmall,
+    )
+}
+
+/** Slightly see-through, so the album colours behind the player still tint the buttons. */
+private const val MATERIAL_PLAYER_CONTAINER_ALPHA = 0.88f
 
 internal data class TransportButtonColors(
     val container: Color,
@@ -250,13 +331,42 @@ private fun BottomToggleRow(
     isFavoriteProvider: () -> Boolean,
     onShuffleToggle: () -> Unit,
     onRepeatToggle: () -> Unit,
-    onFavoriteToggle: () -> Unit
+    onFavoriteToggle: () -> Unit,
+    autoplayOn: Boolean,
+    onAutoplayToggle: () -> Unit,
 ) {
     val isFavorite = isFavoriteProvider()
+    // While the queue is open the row holds what shapes the queue:
+    // Repeat, Shuffle and Autoplay. It goes back to Shuffle, Repeat and the heart as the queue closes.
+    val queueOpen by remember { derivedStateOf { `in`.melo.presentation.components.QueueDeck.shown >= 0.5f } }
+    val reducedMotion = `in`.melo.presentation.utils.LocalReducedMotion.current
     val rowCorners = 60.dp
-    val onGlass = LocalPlayerGlassBackdrop.current != null
-    val inactiveBg = if (onGlass) Color.Transparent else LocalMaterialTheme.current.onSurface.copy(alpha = 0.07f)
-    val inactiveContentColor = if (onGlass) rememberPlayerInk() else LocalMaterialTheme.current.onSurface
+    val brutal = `in`.melo.ui.theme.isBrutalDesign()
+    // Neo-Brutalism draws the row as one outlined pill, as round as Google's.
+    val material = `in`.melo.ui.theme.isMaterialDesign() || brutal
+    // Under Google the row sits on a tonal container, so its idle buttons need no fill of their own.
+    val onGlass = !material && LocalPlayerGlassBackdrop.current != null
+    val inactiveBg = if (onGlass || material) Color.Transparent else LocalMaterialTheme.current.onSurface.copy(alpha = 0.07f)
+    val inactiveContentColor = when {
+        brutal -> LocalMaterialTheme.current.onSurface
+        material -> LocalMaterialTheme.current.onSurfaceVariant
+        onGlass -> rememberPlayerInk()
+        else -> LocalMaterialTheme.current.onSurface
+    }
+    val rowShape: Shape = when {
+        material -> androidx.compose.foundation.shape.CircleShape
+        onGlass -> RoundedCornerShape(rowCorners)
+        else -> AbsoluteSmoothCornerShape(
+            cornerRadiusBL = rowCorners,
+            smoothnessAsPercentTR = 60,
+            cornerRadiusBR = rowCorners,
+            smoothnessAsPercentBL = 60,
+            cornerRadiusTL = rowCorners,
+            smoothnessAsPercentBR = 60,
+            cornerRadiusTR = rowCorners,
+            smoothnessAsPercentTL = 60
+        )
+    }
     // Hairlines between two clear segments; an active segment's own fill already marks its edge.
     val divider: @Composable (Boolean) -> Unit = { visible ->
         if (onGlass) Box(
@@ -269,25 +379,21 @@ private fun BottomToggleRow(
 
     Box(
         modifier = modifier.playerDockGlass(
-            shape = if (onGlass) RoundedCornerShape(rowCorners) else AbsoluteSmoothCornerShape(
-                cornerRadiusBL = rowCorners,
-                smoothnessAsPercentTR = 60,
-                cornerRadiusBR = rowCorners,
-                smoothnessAsPercentBL = 60,
-                cornerRadiusTL = rowCorners,
-                smoothnessAsPercentBR = 60,
-                cornerRadiusTR = rowCorners,
-                smoothnessAsPercentTL = 60
-            ),
+            shape = rowShape,
             dark = LocalMaterialTheme.current.surface.luminance() < 0.5f,
         )
     ) {
+      androidx.compose.animation.Crossfade(
+          targetState = queueOpen,
+          animationSpec = androidx.compose.animation.core.tween(if (reducedMotion) 0 else 220),
+          label = "toggleRowSegments",
+      ) { forQueue ->
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(6.dp)
                 .clip(
-                    AbsoluteSmoothCornerShape(
+                    if (material) androidx.compose.foundation.shape.CircleShape else AbsoluteSmoothCornerShape(
                         cornerRadiusBL = rowCorners,
                         smoothnessAsPercentTR = 60,
                         cornerRadiusBR = rowCorners,
@@ -303,52 +409,79 @@ private fun BottomToggleRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             val commonModifier = Modifier.weight(1f)
+            val hostOnly = if (LocalHostHoldsControls.current) Modifier.graphicsLayer { alpha = HOST_ONLY_ALPHA } else Modifier
 
-            ToggleSegmentButton(
-                modifier = commonModifier,
-                active = isShuffleEnabled,
-                enabled = !isShuffleTransitionInProgress,
-                activeColor = LocalMaterialTheme.current.primaryFixed,
-                activeCornerRadius = rowCorners,
-                activeContentColor = LocalMaterialTheme.current.onPrimaryFixed,
-                inactiveColor = inactiveBg,
-                inactiveContentColor = inactiveContentColor,
-                onClick = onShuffleToggle,
-                iconId = R.drawable.rounded_shuffle_24,
-                contentDesc = stringResource(R.string.queue_cd_toggle_shuffle_action)
-            )
             val repeatActive = repeatMode != Player.REPEAT_MODE_OFF
-            divider(!isShuffleEnabled && !repeatActive)
             val repeatIcon = when (repeatMode) {
                 Player.REPEAT_MODE_ONE -> R.drawable.rounded_repeat_one_24
                 Player.REPEAT_MODE_ALL -> R.drawable.rounded_repeat_24
                 else -> R.drawable.rounded_repeat_24
             }
-            ToggleSegmentButton(
-                modifier = commonModifier,
-                active = repeatActive,
-                activeColor = LocalMaterialTheme.current.secondaryFixed,
-                activeCornerRadius = rowCorners,
-                activeContentColor = LocalMaterialTheme.current.onSecondaryFixed,
-                inactiveColor = inactiveBg,
-                inactiveContentColor = inactiveContentColor,
-                onClick = onRepeatToggle,
-                iconId = repeatIcon,
-                contentDesc = stringResource(R.string.queue_cd_toggle_repeat_action)
-            )
-            divider(!repeatActive && !isFavorite)
-            ToggleSegmentButton(
-                modifier = commonModifier,
-                active = isFavorite,
-                activeColor = LocalMaterialTheme.current.tertiaryFixed,
-                activeCornerRadius = rowCorners,
-                activeContentColor = LocalMaterialTheme.current.onTertiaryFixed,
-                inactiveColor = inactiveBg,
-                inactiveContentColor = inactiveContentColor,
-                onClick = onFavoriteToggle,
-                iconId = if (isFavorite) R.drawable.round_favorite_24 else R.drawable.rounded_favorite_24,
-                contentDesc = stringResource(if (isFavorite) R.string.song_info_cd_remove_from_favorites else R.string.song_info_cd_add_to_favorites)
-            )
+            val shuffleButton: @Composable () -> Unit = {
+                ToggleSegmentButton(
+                    modifier = commonModifier.then(hostOnly),
+                    active = isShuffleEnabled,
+                    enabled = !isShuffleTransitionInProgress,
+                    activeColor = LocalMaterialTheme.current.primaryFixed,
+                    activeCornerRadius = rowCorners,
+                    activeContentColor = LocalMaterialTheme.current.onPrimaryFixed,
+                    inactiveColor = inactiveBg,
+                    inactiveContentColor = inactiveContentColor,
+                    onClick = onShuffleToggle,
+                    iconId = R.drawable.rounded_shuffle_24,
+                    contentDesc = stringResource(R.string.queue_cd_toggle_shuffle_action)
+                )
+            }
+            val repeatButton: @Composable () -> Unit = {
+                ToggleSegmentButton(
+                    modifier = commonModifier.then(hostOnly),
+                    active = repeatActive,
+                    activeColor = LocalMaterialTheme.current.secondaryFixed,
+                    activeCornerRadius = rowCorners,
+                    activeContentColor = LocalMaterialTheme.current.onSecondaryFixed,
+                    inactiveColor = inactiveBg,
+                    inactiveContentColor = inactiveContentColor,
+                    onClick = onRepeatToggle,
+                    iconId = repeatIcon,
+                    contentDesc = stringResource(R.string.queue_cd_toggle_repeat_action)
+                )
+            }
+            if (forQueue) {
+                repeatButton()
+                divider(!repeatActive && !isShuffleEnabled)
+                shuffleButton()
+                divider(!isShuffleEnabled && !autoplayOn)
+                ToggleSegmentButton(
+                    modifier = commonModifier.then(hostOnly),
+                    active = autoplayOn,
+                    activeColor = LocalMaterialTheme.current.tertiaryFixed,
+                    activeCornerRadius = rowCorners,
+                    activeContentColor = LocalMaterialTheme.current.onTertiaryFixed,
+                    inactiveColor = inactiveBg,
+                    inactiveContentColor = inactiveContentColor,
+                    onClick = onAutoplayToggle,
+                    imageVector = `in`.melo.presentation.icons.MeloIcons.Infinity,
+                    contentDesc = stringResource(R.string.queue_autoplay_title)
+                )
+            } else {
+                shuffleButton()
+                divider(!isShuffleEnabled && !repeatActive)
+                repeatButton()
+                divider(!repeatActive && !isFavorite)
+                ToggleSegmentButton(
+                    modifier = commonModifier,
+                    active = isFavorite,
+                    activeColor = LocalMaterialTheme.current.tertiaryFixed,
+                    activeCornerRadius = rowCorners,
+                    activeContentColor = LocalMaterialTheme.current.onTertiaryFixed,
+                    inactiveColor = inactiveBg,
+                    inactiveContentColor = inactiveContentColor,
+                    onClick = onFavoriteToggle,
+                    iconId = if (isFavorite) R.drawable.round_favorite_24 else R.drawable.rounded_favorite_24,
+                    contentDesc = stringResource(if (isFavorite) R.string.song_info_cd_remove_from_favorites else R.string.song_info_cd_add_to_favorites)
+                )
+            }
         }
+      }
     }
 }

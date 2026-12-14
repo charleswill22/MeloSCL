@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A toggle that is on (Shuffle) under the Google design: the accent's tonal disc. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#33000000">
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="@color/widget_material_container" />
+        </shape>
+    </item>
+</ripple>

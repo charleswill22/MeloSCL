@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -31,8 +32,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import `in`.melo.ui.theme.brutalBox
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -294,6 +297,10 @@ internal fun ShareButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    if (`in`.melo.ui.theme.isBrutalDesign()) {
+        BrutalShareButton(label, icon, accent, enabled, modifier, onClick)
+        return
+    }
     val background = if (accent) Color.White.copy(alpha = if (enabled) 1f else 0.3f)
     else Color.White.copy(alpha = if (enabled) 0.12f else 0.06f)
     val foreground = if (accent) Color(0xFF121212).copy(alpha = if (enabled) 1f else 0.4f)
@@ -313,6 +320,45 @@ internal fun ShareButton(
             text = label,
             fontSize = MeloTextSize.BodyLarge,
             fontWeight = FontWeight.SemiBold,
+            color = foreground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * [ShareButton] under Neo-Brutalism: a filled block with the ink border and a hard shadow it sinks
+ * into when pressed. The main action is the theme's yellow, the others the raised paper.
+ */
+@Composable
+private fun BrutalShareButton(
+    label: String,
+    icon: ImageVector,
+    accent: Boolean,
+    enabled: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val interactions = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val fill = if (accent) `in`.melo.ui.theme.BrutalPalette.Yellow else MaterialTheme.colorScheme.surfaceContainer
+    val foreground = `in`.melo.ui.theme.brutalContentOn(fill)
+    val shape = RoundedCornerShape(`in`.melo.ui.theme.BrutalTokens.Corner)
+    Row(
+        modifier = modifier
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .brutalBox(shape, fill = fill, interactionSource = interactions)
+            .clickable(interactionSource = interactions, indication = null, enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = foreground, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(9.dp))
+        Text(
+            text = label,
+            fontSize = MeloTextSize.BodyLarge,
+            fontWeight = FontWeight.Bold,
             color = foreground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

@@ -40,6 +40,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -69,6 +74,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -193,7 +199,13 @@ private fun PlayerInternalNavigationItemsRow(
     val glassPill = page != null && LocalMeloSurface.current.style == MeloSurfaceStyle.GLASS
     val barGlass = rememberLayerBackdrop()
     val tabRow = rememberLayerBackdrop()
-    val pillColor = if (page != null) glassIndicatorColor() else MaterialTheme.colorScheme.controlFill
+    val brutal = `in`.melo.ui.theme.isBrutalDesign()
+    // Neo-Brutalism marks the tab with an outlined sticker in the accent (see FlatSelectionPill).
+    val pillColor = when {
+        brutal -> `in`.melo.ui.glass.brutalSelectedFill()
+        page != null -> glassIndicatorColor()
+        else -> MaterialTheme.colorScheme.controlFill
+    }
     val itemCount = navItems.size.coerceAtLeast(1)
     val density = LocalDensity.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -337,7 +349,7 @@ private fun PlayerInternalNavigationItemsRow(
         var lastSearchTapTimestamp by remember { mutableStateOf(0L) }
         navItems.forEach { item ->
             val isSelected = currentRoute != null && currentRoute == item.screen.route
-            val selectedColor = pageAccent()
+            val selectedColor = if (brutal) `in`.melo.ui.theme.brutalContentOn(pillColor) else pageAccent()
             val unselectedColor = MaterialTheme.colorScheme.label
 
             val iconPainterResId = if (isSelected && item.selectedIconResId != null && item.selectedIconResId != 0) {
@@ -381,28 +393,10 @@ private fun PlayerInternalNavigationItemsRow(
                     val isAlreadySelected = latestCurrentRoute == itemRoute
 
                     if (isSearchTab) {
-                        val now = SystemClock.elapsedRealtime()
-                        val isDoubleTap = now - lastSearchTapTimestamp <= 350L
-                        lastSearchTapTimestamp = now
-
-                        if (!isAlreadySelected) {
-                            if (!navController.navigateToTopLevelSafely(itemRoute)) {
-                                lastSearchTapTimestamp = 0L
-                                return@click
-                            }
-                        }
-
-                        if (isDoubleTap) {
-                            lastSearchTapTimestamp = 0L
-                            if (isAlreadySelected) {
-                                latestOnSearchIconDoubleTap()
-                            } else {
-                                scope.launch {
-                                    delay(160L)
-                                    latestOnSearchIconDoubleTap()
-                                }
-                            }
-                        }
+                        lastSearchTapTimestamp = 0L
+                        // A tap on Search while it is open puts the cursor in the field, keyboard up.
+                        if (isAlreadySelected) `in`.melo.presentation.screens.SearchFocus.request()
+                        else navController.navigateToTopLevelSafely(itemRoute)
                     } else if (!isAlreadySelected) {
                         lastSearchTapTimestamp = 0L
                         if (itemRoute == Screen.Home.route) `in`.melo.presentation.screens.HomeReselect.entered()
@@ -419,6 +413,14 @@ private fun PlayerInternalNavigationItemsRow(
                 ),
                 selected = isSelected,
                 onClick = onClickLambda,
+                // Holding Search opens it with the keyboard up, from any tab.
+                onLongClick = if (item.screen == Screen.Search) ({
+                    if (latestNavigationEnabled) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        `in`.melo.presentation.screens.SearchFocus.request()
+                        if (latestCurrentRoute != Screen.Search.route) navController.navigateToTopLevelSafely(Screen.Search.route)
+                    }
+                }) else null,
                 enabled = currentRoute != null,
                 compactMode = compactMode,
                 icon = iconLambda,
@@ -550,6 +552,10 @@ fun PlayerInternalNavigationBar(
     /** Landscape: folding narrows the bar to its tabs at the start, the mini player beside it. */
     split: Boolean = false,
 ) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        MaterialNavigationBar(navController, navItems, currentRoute, compactMode, modifier)
+        return
+    }
     PlayerInternalNavigationItemsRow(
         navController = navController,
         navItems = navItems,
@@ -565,3 +571,92 @@ fun PlayerInternalNavigationBar(
         modifier = modifier
     )
 }
+
+
+/**
+ * The tab bar in the Material design: Material 3's own [androidx.compose.material3.NavigationBar],
+ * full width on the surface container, with the pill indicator behind the selected tab's icon
+ * and the labels below. Tabs act as in melo's bar: a tap on the open Search tab puts the cursor in
+ * the field, a tap on the open Home tab scrolls it back to the top.
+ */
+@Composable
+private fun MaterialNavigationBar(
+    navController: NavHostController,
+    navItems: ImmutableList<BottomNavItem>,
+    currentRoute: String?,
+    compactMode: Boolean,
+    modifier: Modifier,
+) {
+    val navigationEnabled = currentRoute != null
+    val haptics = LocalHapticFeedback.current
+    val latestRoute by androidx.compose.runtime.rememberUpdatedState(currentRoute)
+    // Holding Search opens it with the keyboard up, from any tab, as in melo's bar.
+    val holdSearch: () -> Unit = {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        `in`.melo.presentation.screens.SearchFocus.request()
+        if (latestRoute != Screen.Search.route) navController.navigateToTopLevelSafely(Screen.Search.route)
+    }
+    androidx.compose.material3.NavigationBar(
+        modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        windowInsets = WindowInsets.navigationBars,
+    ) {
+        navItems.forEach { item ->
+            val selected = currentRoute != null && currentRoute == item.screen.route
+            val label = stringResource(item.labelResId)
+            val icon = if (selected && item.selectedIconResId != null && item.selectedIconResId != 0) {
+                item.selectedIconResId
+            } else item.iconResId
+            NavigationBarItem(
+                selected = selected,
+                enabled = navigationEnabled,
+                onClick = {
+                    val route = item.screen.route
+                    when {
+                        route == Screen.Search.route ->
+                            if (selected) `in`.melo.presentation.screens.SearchFocus.request()
+                            else navController.navigateToTopLevelSafely(route)
+                        !selected -> {
+                            if (route == Screen.Home.route) `in`.melo.presentation.screens.HomeReselect.entered()
+                            navController.navigateToTopLevelSafely(route)
+                        }
+                        route == Screen.Home.route -> `in`.melo.presentation.screens.HomeReselect.request()
+                    }
+                },
+                // The label names the tab; without one (the compact bar) the icon does.
+                icon = { Icon(painter = meloPainter(id = icon), contentDescription = if (compactMode) label else null) },
+                label = if (compactMode) null else ({ Text(label, maxLines = 1) }),
+                alwaysShowLabel = true,
+                modifier = when {
+                    item.screen == Screen.Library -> Modifier.tourAnchor(TourTarget.LIBRARY_TAB)
+                    item.screen == Screen.Search && navigationEnabled -> Modifier.onHold(holdSearch)
+                    else -> Modifier
+                },
+            )
+        }
+    }
+}
+
+/**
+ * A hold on a Material tab, which [NavigationBarItem] has no slot for. It watches the gesture
+ * before the tab does, and once the hold fires it takes the rest of the touch so lifting the
+ * finger is not also read as a tap. Screen readers get the same action as a long-click.
+ */
+private fun Modifier.onHold(onHold: () -> Unit): Modifier = this
+    .pointerInput(onHold) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            val held = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                waitForUpOrCancellation(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                false
+            } ?: true
+            if (held) {
+                onHold()
+                do {
+                    val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    event.changes.forEach { it.consume() }
+                } while (event.changes.any { it.pressed })
+            }
+        }
+    }
+    .semantics { onLongClick { onHold(); true } }

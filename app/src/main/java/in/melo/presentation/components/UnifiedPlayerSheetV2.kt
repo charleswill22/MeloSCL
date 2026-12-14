@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.luminance
@@ -58,7 +59,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -108,7 +108,6 @@ import kotlin.math.roundToInt
 
 private data class PlayerUiSheetSliceV2(
     val currentQueueSourceName: String = "",
-    val preparingSongId: String? = null
 )
 
 /**
@@ -132,6 +131,11 @@ fun UnifiedPlayerSheetV2(
     collapsedExtraEndPx: () -> Float = { 0f },
     /** How far the collapsed sheet still has to travel to [sheetCollapsedTargetY], read at layout. */
     collapsedExtraYPx: () -> Float = { 0f },
+    /**
+     * In the side pane of a wide window: always open, with no mini player, no drag and no back
+     * to collapse. Its open state is its own, so the pages beside it aren't blurred or covered.
+     */
+    docked: Boolean = false,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -160,21 +164,21 @@ fun UnifiedPlayerSheetV2(
             .map { state ->
                 PlayerUiSheetSliceV2(
                     currentQueueSourceName = state.currentQueueSourceName,
-                    preparingSongId = state.preparingSongId
                 )
             }
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = PlayerUiSheetSliceV2())
     val currentQueueSourceName = playerUiSheetSlice.currentQueueSourceName
-    val preparingSongId = playerUiSheetSlice.preparingSongId
 
-    val currentSheetContentState by playerViewModel.sheetState.collectAsStateWithLifecycle()
+    val sharedSheetState by playerViewModel.sheetState.collectAsStateWithLifecycle()
+    val currentSheetContentState = if (docked) PlayerSheetState.EXPANDED else sharedSheetState
     val predictiveBackCollapseProgress by playerViewModel.predictiveBackCollapseFraction.collectAsStateWithLifecycle()
     val predictiveBackSwipeEdge by playerViewModel.predictiveBackSwipeEdge.collectAsStateWithLifecycle()
     val prewarmFullPlayer = rememberPrewarmFullPlayer(infrequentPlayerState.currentSong?.id)
 
     val playerConfig by playerViewModel.playerConfigSlice.collectAsStateWithLifecycle()
-    val navBarStyle = playerConfig.navBarStyle
+    // The Material design always draws the full-width navigation bar, as the main screen does.
+    val navBarStyle = if (`in`.melo.ui.theme.isMaterialDesign()) `in`.melo.data.preferences.NavBarStyle.FULL_WIDTH else playerConfig.navBarStyle
     val carouselStyle = playerConfig.carouselStyle
     val fullPlayerLoadingTweaks = playerConfig.fullPlayerLoadingTweaks
     val tapBackgroundClosesPlayer = playerConfig.tapBackgroundClosesPlayer
@@ -182,12 +186,12 @@ fun UnifiedPlayerSheetV2(
     val playerThemePreference = playerConfig.playerThemePreference
 
     val density = LocalDensity.current
-    val configuration = LocalConfiguration.current
+    val window = `in`.melo.sharedui.adaptive.currentWindowLayout
     val scope = rememberCoroutineScope()
 
     val offsetAnimatable = remember { Animatable(0f) }
-    val screenWidthPx = remember(configuration, density) {
-        with(density) { configuration.screenWidthDp.dp.toPx() }
+    val screenWidthPx = remember(window.width, density) {
+        with(density) { window.width.toPx() }
     }
     val dismissThresholdPx = remember(screenWidthPx) { screenWidthPx * 0.4f }
     val swipeDismissProgress by remember(dismissThresholdPx) {
@@ -197,8 +201,8 @@ fun UnifiedPlayerSheetV2(
         }
     }
 
-    val screenHeightPx = remember(configuration, density) {
-        with(density) { configuration.screenHeightDp.dp.toPx() }
+    val screenHeightPx = remember(window.height, density) {
+        with(density) { window.height.toPx() }
     }
     val miniPlayerContentHeightPx = remember { with(density) { MiniPlayerHeight.toPx() } }
 
@@ -207,7 +211,9 @@ fun UnifiedPlayerSheetV2(
         derivedStateOf { infrequentPlayerState.currentSong != null }
     }
 
-    val playerContentExpansionFraction = playerViewModel.playerContentExpansionFraction
+    val dockedExpansionFraction = remember { Animatable(1f) }
+    val playerContentExpansionFraction =
+        if (docked) dockedExpansionFraction else playerViewModel.playerContentExpansionFraction
     val isPlayerFullyExpanded by remember(playerContentExpansionFraction, currentSheetContentState) {
         derivedStateOf {
             playerContentExpansionFraction.value >= 0.99f &&
@@ -235,14 +241,16 @@ fun UnifiedPlayerSheetV2(
         currentSheetTranslationY,
         playerContentExpansionFraction,
         sheetAnimationMutex,
-        sheetAnimationSpec
+        sheetAnimationSpec,
+        docked,
     ) {
         SheetMotionController(
             translationY = currentSheetTranslationY,
             expansionFraction = playerContentExpansionFraction,
             mutex = sheetAnimationMutex,
             defaultAnimationSpec = sheetAnimationSpec,
-            expandedY = sheetExpandedTargetY
+            expandedY = sheetExpandedTargetY,
+            pinnedOpen = docked,
         )
     }
 
@@ -427,7 +435,7 @@ fun UnifiedPlayerSheetV2(
     )
 
     PlayerSheetPredictiveBackHandler(
-        enabled = canHandlePlayerBack,
+        enabled = canHandlePlayerBack && !docked,
         playerViewModel = playerViewModel,
         sheetCollapsedTargetY = sheetCollapsedTargetY,
         sheetExpandedTargetY = sheetExpandedTargetY,
@@ -483,12 +491,10 @@ fun UnifiedPlayerSheetV2(
         playerThemePreference = playerThemePreference,
         currentSong = currentSong,
         themedAlbumArtUri = themedAlbumArtUri,
-        preparingSongId = preparingSongId,
         systemColorScheme = MaterialTheme.colorScheme
     )
     val albumColorScheme = sheetThemeState.albumColorScheme
     val miniPlayerScheme = sheetThemeState.miniPlayerScheme
-    val isPreparingPlayback = sheetThemeState.isPreparingPlayback
     val miniReadyAlpha = sheetThemeState.miniReadyAlpha
     val miniAppearScale = sheetThemeState.miniAppearScale
     val playerAreaBackground = sheetThemeState.playerAreaBackground
@@ -510,9 +516,13 @@ fun UnifiedPlayerSheetV2(
     val playerFullyOpen by remember(pillUntil) {
         derivedStateOf { playerFill(playerContentExpansionFraction.value) >= 1f }
     }
-    val visualCardShadowElevation by remember(showQueueSheet, miniReadyAlpha, isDragging) {
+    // Neo-Brutalism: the yellow card carries an ink outline and a hard offset shadow instead.
+    val brutalCard = `in`.melo.ui.theme.isBrutalDesign()
+    val brutalCardShadow = `in`.melo.ui.theme.brutalInk()
+    val visualCardShadowElevation by remember(showQueueSheet, miniReadyAlpha, isDragging, brutalCard) {
         derivedStateOf {
             if (
+                brutalCard ||
                 showQueueSheet ||
                 isDragging ||
                 playerContentExpansionFraction.isRunning ||
@@ -574,7 +584,9 @@ fun UnifiedPlayerSheetV2(
                 } else {
                     if (translationY < 0) -translationY else 0
                 }
-                val targetHeight = constraints.maxHeight + overshoot
+                // A fling can carry the sheet further down than it is tall for a frame; a
+                // negative height is a crash, an empty one is not.
+                val targetHeight = (constraints.maxHeight + overshoot).coerceAtLeast(0)
                 val placeable = measurable.measure(
                     constraints.copy(
                         minHeight = targetHeight,
@@ -650,11 +662,22 @@ fun UnifiedPlayerSheetV2(
                                 val open = playerFill(playerContentExpansionFraction.value)
                                 val outline = sheetInteractionState.playerShadowShape
                                     .createOutline(size, layoutDirection, this)
+                                if (brutalCard && open < 1f && !isDragging) {
+                                    val offset = `in`.melo.ui.theme.BrutalTokens.Shadow.toPx()
+                                    translate(offset, offset) {
+                                        drawOutline(outline, brutalCardShadow, alpha = (1f - open) * miniReadyAlpha)
+                                    }
+                                }
                                 if (miniGlass) drawOutline(outline, playerAreaBackground, alpha = open)
                                 else drawOutline(outline, androidx.compose.ui.graphics.lerp(miniCardColor, playerAreaBackground, open))
                                 if (open < 1f) drawOutline(
-                                    outline, miniCardHairline, alpha = 1f - open,
-                                    style = androidx.compose.ui.graphics.drawscope.Stroke(`in`.melo.ui.theme.MeloLayout.Hairline.toPx()),
+                                    outline,
+                                    if (brutalCard) `in`.melo.ui.theme.BrutalPalette.Ink else miniCardHairline,
+                                    alpha = 1f - open,
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                        if (brutalCard) `in`.melo.ui.theme.BrutalTokens.Border.toPx()
+                                        else `in`.melo.ui.theme.MeloLayout.Hairline.toPx()
+                                    ),
                                 )
                             }
                             .clip(sheetInteractionState.playerShadowShape)
@@ -691,11 +714,12 @@ fun UnifiedPlayerSheetV2(
                                 handler = miniDismissGestureHandler
                             )
                             .playerSheetVerticalDragGesture(
-                                enabled = sheetInteractionState.canDragSheet,
+                                enabled = sheetInteractionState.canDragSheet && !docked,
                                 handler = sheetInteractionState.sheetVerticalDragGestureHandler
                             )
                             .clickable(
-                                enabled = tapBackgroundClosesPlayer || currentSheetContentState == PlayerSheetState.COLLAPSED,
+                                enabled = !docked &&
+                                    (tapBackgroundClosesPlayer || currentSheetContentState == PlayerSheetState.COLLAPSED),
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
                             ) {
@@ -711,7 +735,6 @@ fun UnifiedPlayerSheetV2(
                             overallSheetTopCornerRadiusProvider = overallSheetTopCornerRadiusProvider,
                             infrequentPlayerState = infrequentPlayerState,
                             isCastConnecting = isCastConnecting,
-                            isPreparingPlayback = isPreparingPlayback,
                             playerContentExpansionFraction = playerContentExpansionFraction,
                             albumColorScheme = albumColorScheme,
                             bottomSheetOpenFraction = bottomSheetOpenFraction,
@@ -808,7 +831,6 @@ fun UnifiedPlayerSheetV2(
                 queueSheetOffset = queueSheetOffset,
                 queueSheetHeightPx = queueSheetHeightPx,
                 onQueueSheetHeightPxChange = onQueueSheetHeightPxChange,
-                configurationResetKey = configuration,
                 currentQueueSourceName = currentQueueSourceName,
                 infrequentPlayerState = infrequentPlayerState,
                 playerViewModel = playerViewModel,
@@ -824,6 +846,10 @@ fun UnifiedPlayerSheetV2(
                 queuePredictiveBackProgress = queuePredictiveBackProgress,
                 queuePredictiveBackSwipeEdge = queuePredictiveBackSwipeEdgeState
             )
+
+            // The AutoMix overview, opened by "Mixing", the player's ⋮ sheet or the queue's. Drawn
+            // after the queue, which is its own layer over the player: inside the player it lay under it.
+            `in`.melo.presentation.components.player.MixViewOverlay()
         }
     }
 }

@@ -13,6 +13,9 @@
  */
 package `in`.melo.ui.glass
 
+import `in`.melo.ui.theme.brutalSurface
+import `in`.melo.ui.theme.MeloMotion
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -29,6 +32,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -103,9 +107,46 @@ internal fun frostedOnTint(dark: Boolean, density: Float): Color =
 internal fun frostedRim(dark: Boolean): Color =
     if (dark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.55f)
 
-/** The frosted film on any shape: a see-through [tint], a sheen across the top, a light rim. */
-internal fun Modifier.frostedGlassFill(tint: Color, shape: Shape, dark: Boolean): Modifier =
-    clip(shape).background(tint, shape).background(TRACK_SHEEN, shape).border(EDGE, frostedRim(dark), shape)
+/**
+ * How the controls' film is drawn in the App style. Glass: a see-through tint with a sheen across
+ * the top and a light rim, and a milky thumb. Frost: the tint on a matte veil with a hairline, no
+ * sheen. Solid: the tint on an opaque ground with a hairline, and a white thumb.
+ */
+internal class ControlFilm(private val style: MeloSurfaceStyle, private val dark: Boolean) {
+    private val glass = style == MeloSurfaceStyle.GLASS
+
+    /** A track's [tint] (an off switch, an empty slider) in this style. */
+    fun track(tint: Color): Color = when (style) {
+        MeloSurfaceStyle.GLASS -> tint
+        MeloSurfaceStyle.FROST -> tint.compositeOver(frostControlVeil(dark))
+        MeloSurfaceStyle.SOLID -> tint.compositeOver(solidControlGround(dark))
+    }
+
+    /** A coloured fill (an on switch) in this style: Solid paints it whole. */
+    fun accent(color: Color): Color = when (style) {
+        MeloSurfaceStyle.GLASS -> color
+        MeloSurfaceStyle.FROST -> color.compositeOver(frostControlVeil(dark))
+        MeloSurfaceStyle.SOLID -> color.copy(alpha = 1f)
+    }
+
+    val trackSheen: Brush? = if (glass) TRACK_SHEEN else null
+    val trackRim: Color = if (glass) frostedRim(dark) else surfaceEdgeColor(dark)
+
+    /** The thumb at [alpha]; Solid's is opaque. */
+    fun thumb(alpha: Float): Color = if (style == MeloSurfaceStyle.SOLID) Color.White else Color.White.copy(alpha = alpha)
+    val thumbSheen: Brush? = if (glass) THUMB_SHEEN else null
+    val thumbRim: Color = if (glass) THUMB_RIM else Color.Black.copy(alpha = 0.10f)
+}
+
+@Composable
+@ReadOnlyComposable
+internal fun controlFilm(dark: Boolean): ControlFilm = ControlFilm(controlSurfaceStyle(), dark)
+
+/** A control's track on any shape, as [film] draws it: [tint], the sheen where the style has one, the rim. */
+internal fun Modifier.frostedGlassFill(tint: Color, shape: Shape, film: ControlFilm): Modifier =
+    clip(shape).background(film.track(tint), shape)
+        .then(film.trackSheen?.let { Modifier.background(it, shape) } ?: Modifier)
+        .border(EDGE, film.trackRim, shape)
 
 /** How milky a thumb is at rest. */
 internal fun thumbAlpha(dark: Boolean): Float = if (dark) 0.84f else 0.9f
@@ -150,10 +191,34 @@ fun MeloSwitch(
     @Suppress("UNUSED_PARAMETER") colors: SwitchColors? = null,
     interactionSource: MutableInteractionSource? = null,
 ) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        // Material 3's own switch, with the check mark in its thumb while on.
+        androidx.compose.material3.Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = modifier,
+            thumbContent = thumbContent ?: if (checked) ({
+                androidx.compose.material3.Icon(
+                    androidx.compose.material.icons.Icons.Rounded.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(androidx.compose.material3.SwitchDefaults.IconSize),
+                )
+            }) else null,
+            enabled = enabled,
+            colors = colors ?: androidx.compose.material3.SwitchDefaults.colors(),
+            interactionSource = interactionSource,
+        )
+        return
+    }
+    if (`in`.melo.ui.theme.isBrutalDesign()) {
+        BrutalSwitch(checked, onCheckedChange, modifier, enabled, interactionSource)
+        return
+    }
     val dark = controlsDark()
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val density = frostedDensity()
+    val film = controlFilm(dark)
 
     val position by animateFloatAsState(
         if (checked) 1f else 0f, spring(dampingRatio = 0.78f, stiffness = 700f), label = "switchThumb",
@@ -162,13 +227,13 @@ fun MeloSwitch(
         if (pressed) 1.18f else 1f, spring(dampingRatio = 0.7f, stiffness = 900f), label = "switchStretch",
     )
     val clarity by animateFloatAsState(
-        if (pressed) 0.55f else 1f, spring(dampingRatio = 0.8f, stiffness = 900f), label = "switchClarity",
+        if (pressed) 0.55f else 1f, MeloMotion.pressSpec(), label = "switchClarity",
     )
     val track by animateColorAsState(
-        if (checked) frostedOnTint(dark, density) else frostedTrackTint(dark, density), label = "switchTrack",
+        if (checked) film.accent(frostedOnTint(dark, density)) else film.track(frostedTrackTint(dark, density)), label = "switchTrack",
     )
-    val rim = frostedRim(dark)
-    val thumbFill = Color.White.copy(alpha = thumbAlpha(dark) * clarity)
+    val rim = film.trackRim
+    val thumbFill = film.thumb(thumbAlpha(dark) * clarity)
     val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
 
     val haptics = LocalHapticFeedback.current
@@ -198,7 +263,7 @@ fun MeloSwitch(
             .drawBehind {
                 val radius = CornerRadius(size.height / 2f)
                 drawRoundRect(color = track, cornerRadius = radius)
-                drawRoundRect(brush = TRACK_SHEEN, cornerRadius = radius)
+                film.trackSheen?.let { drawRoundRect(brush = it, cornerRadius = radius) }
             }
             .border(EDGE, rim, CircleShape),
         contentAlignment = Alignment.CenterStart,
@@ -218,12 +283,82 @@ fun MeloSwitch(
                 .drawBehind {
                     val radius = CornerRadius(size.height / 2f)
                     drawRoundRect(color = thumbFill, cornerRadius = radius)
-                    drawRoundRect(brush = THUMB_SHEEN, cornerRadius = radius)
+                    film.thumbSheen?.let { drawRoundRect(brush = it, cornerRadius = radius) }
                 }
-                .border(EDGE, THUMB_RIM, CircleShape),
+                .border(EDGE, film.thumbRim, CircleShape),
         )
     }
 }
+
+/**
+ * Neo-Brutalism's switch: a chunky pill outlined in ink, paper when off and lime when on, with a
+ * round paper knob outlined in ink that slides across on a small hard shadow.
+ */
+@Composable
+private fun BrutalSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier,
+    enabled: Boolean,
+    interactionSource: MutableInteractionSource?,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val interaction = interactionSource ?: remember { MutableInteractionSource() }
+    val reduced = `in`.melo.presentation.utils.LocalReducedMotion.current
+    val position by animateFloatAsState(
+        if (checked) 1f else 0f,
+        if (reduced) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(BrutalSwitchMillis),
+        label = "brutalSwitch",
+    )
+    val track by animateColorAsState(
+        if (checked) scheme.secondaryContainer else scheme.surfaceContainerHighest, label = "brutalSwitchTrack",
+    )
+    val haptics = LocalHapticFeedback.current
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(checked) {
+        if (settled) haptics.performHapticFeedback(if (checked) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+        settled = true
+    }
+    val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
+    Box(
+        modifier = modifier
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .then(
+                if (onCheckedChange != null) {
+                    Modifier.minimumInteractiveComponentSize().toggleable(
+                        value = checked,
+                        enabled = enabled,
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.Switch,
+                        onValueChange = onCheckedChange,
+                    )
+                } else Modifier,
+            )
+            .size(BrutalSwitchWidth, BrutalSwitchHeight)
+            .brutalSurface(CircleShape, track, scheme.outline, shadow = 0.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            Modifier
+                .graphicsLayer {
+                    val travel = (BrutalSwitchWidth - BrutalSwitchKnob - BrutalSwitchPadding * 2).toPx()
+                    val x = BrutalSwitchPadding.toPx() + travel * position
+                    translationX = if (ltr) x else -x
+                }
+                .size(BrutalSwitchKnob)
+                // One outlined disc, flat: an offset shadow this small, inside the track, read
+                // as a second ring behind the knob.
+                .brutalSurface(CircleShape, scheme.surfaceContainer, scheme.outline, shadow = 0.dp),
+        )
+    }
+}
+
+private val BrutalSwitchWidth = 54.dp
+private val BrutalSwitchHeight = 30.dp
+private val BrutalSwitchKnob = 22.dp
+private val BrutalSwitchPadding = 4.dp
+private const val BrutalSwitchMillis = 160
 
 private val SwitchTrackWidth = 64.dp
 private val SwitchTrackHeight = 28.dp
@@ -256,20 +391,40 @@ fun MeloSlider(
     activeColor: Color = MaterialTheme.colorScheme.primary,
     interactionSource: MutableInteractionSource? = null,
 ) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        // Material 3's own slider: the track, the bar handle and its value steps.
+        androidx.compose.material3.Slider(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier,
+            enabled = enabled,
+            valueRange = valueRange,
+            steps = steps,
+            onValueChangeFinished = onValueChangeFinished,
+            colors = colors ?: androidx.compose.material3.SliderDefaults.colors(
+                thumbColor = activeColor,
+                activeTrackColor = activeColor,
+            ),
+            interactionSource = interactionSource ?: remember { MutableInteractionSource() },
+        )
+        return
+    }
     val dark = controlsDark()
     val density = frostedDensity()
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val dragged by interaction.collectIsDraggedAsState()
     val held = pressed || dragged
+    val brutal = `in`.melo.ui.theme.isBrutalDesign()
     val swell by animateFloatAsState(
         if (held) 1.22f else 1f, spring(dampingRatio = 0.6f, stiffness = 800f), label = "sliderSwell",
     )
     val clarity by animateFloatAsState(
-        if (held) 0.6f else 1f, spring(dampingRatio = 0.8f, stiffness = 900f), label = "sliderClarity",
+        if (held) 0.6f else 1f, MeloMotion.pressSpec(), label = "sliderClarity",
     )
-    val emptyTint = frostedTrackTint(dark, density)
-    val rim = frostedRim(dark)
+    val film = controlFilm(dark)
+    val emptyTint = film.track(frostedTrackTint(dark, density))
+    val rim = film.trackRim
     val fill = if (enabled) activeColor else activeColor.copy(alpha = 0.38f)
 
     // A tick at each step the value crosses, as a detent would give.
@@ -299,6 +454,31 @@ fun MeloSlider(
         onValueChangeFinished = onValueChangeFinished,
         interactionSource = interaction,
         thumb = { _: SliderState ->
+            if (brutal) {
+                // Neo-Brutalism: a round paper knob outlined in ink on a small hard shadow.
+                Box(
+                    Modifier
+                        .size(SliderThumbWidth, SliderThumbHeight),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .size(SliderThumbHeight)
+                            .graphicsLayer {
+                                scaleX = swell
+                                scaleY = swell
+                                alpha = if (enabled) 1f else 0.6f
+                            }
+                            .brutalSurface(
+                                CircleShape,
+                                MaterialTheme.colorScheme.surfaceContainer,
+                                MaterialTheme.colorScheme.outline,
+                                shadow = `in`.melo.ui.theme.BrutalTokens.ShadowSmall,
+                            ),
+                    )
+                }
+                return@Slider
+            }
             Box(
                 Modifier
                     .size(SliderThumbWidth, SliderThumbHeight)
@@ -310,18 +490,21 @@ fun MeloSlider(
                     .shadow(2.dp, CircleShape, clip = false)
                     .drawBehind {
                         val radius = CornerRadius(size.height / 2f)
-                        drawRoundRect(Color.White.copy(alpha = thumbAlpha(dark) * clarity), cornerRadius = radius)
-                        drawRoundRect(brush = THUMB_SHEEN, cornerRadius = radius)
+                        drawRoundRect(film.thumb(thumbAlpha(dark) * clarity), cornerRadius = radius)
+                        film.thumbSheen?.let { drawRoundRect(brush = it, cornerRadius = radius) }
                     }
-                    .border(EDGE, THUMB_RIM, CircleShape),
+                    .border(EDGE, film.thumbRim, CircleShape),
             )
         },
-        track = { _: SliderState -> ThinTrack({ fraction }, fill, emptyTint, rim) },
+        track = { _: SliderState ->
+            if (brutal) BrutalTrack({ fraction }, fill)
+            else ThinTrack({ fraction }, fill, emptyTint, rim, film.trackSheen)
+        },
     )
 }
 
 @Composable
-private fun ThinTrack(fraction: () -> Float, fill: Color, empty: Color, rim: Color) {
+private fun ThinTrack(fraction: () -> Float, fill: Color, empty: Color, rim: Color, sheen: Brush?) {
     Box(
         Modifier
             .fillMaxWidth()
@@ -339,11 +522,32 @@ private fun ThinTrack(fraction: () -> Float, fill: Color, empty: Color, rim: Col
                         cornerRadius = radius,
                     )
                 }
-                drawRoundRect(brush = TRACK_SHEEN, cornerRadius = radius)
+                sheen?.let { drawRoundRect(brush = it, cornerRadius = radius) }
             }
             .border(EDGE, rim, CircleShape),
     )
 }
+
+/** Neo-Brutalism's slider track: a pill outlined in ink, filled with the accent up to the value. */
+@Composable
+private fun BrutalTrack(fraction: () -> Float, fill: Color) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(BrutalTrackHeight)
+            .brutalSurface(CircleShape, scheme.surfaceContainerHighest, scheme.outline, shadow = 0.dp)
+            .drawBehind {
+                val width = size.width * fraction()
+                if (width > 0f) {
+                    val rtl = layoutDirection == LayoutDirection.Rtl
+                    drawRect(fill, topLeft = Offset(if (rtl) size.width - width else 0f, 0f), size = Size(width, size.height))
+                }
+            },
+    )
+}
+
+private val BrutalTrackHeight = 10.dp
 
 private val SliderTrackHeight = 5.dp
 private val SliderThumbWidth = 34.dp
@@ -394,12 +598,11 @@ fun Modifier.pressSink(dent: PressDent): Modifier = graphicsLayer {
     scaleY = s
 }
 
-/** The light turning over: inside the button's clip, over its surface and under its glyph. */
+/** The light turning over while pressed: inside the button's clip, over its surface and under its glyph. */
 fun Modifier.pressShade(dent: PressDent): Modifier = drawBehind {
+    // Flat, as the top capsule is: held, the surface only dims evenly; no sheen, no gradient.
     val p = dent.depth.value.coerceIn(0f, 1f)
-    val top = lerp(Color.White.copy(alpha = 0.10f), Color.Black.copy(alpha = 0.26f), p)
-    val foot = lerp(Color.Black.copy(alpha = 0.10f), Color.White.copy(alpha = 0.14f), p)
-    drawRect(Brush.verticalGradient(listOf(top, Color.Transparent, foot)))
+    if (p > 0f) drawRect(Color.Black.copy(alpha = 0.16f * p))
 }
 
 private const val PRESS_IN_MS = 90

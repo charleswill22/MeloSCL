@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.components
 
+import `in`.melo.ui.theme.brutalSticker
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.setValue
@@ -34,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -161,6 +163,24 @@ fun MeloChip(
      */
     onWash: Boolean = false,
 ) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        // Material 3's filter chip: outlined, filled with the secondary container and ticked when chosen.
+        androidx.compose.material3.FilterChip(
+            selected = selected,
+            onClick = onClick,
+            label = { Text(label, maxLines = 1) },
+            modifier = modifier,
+            enabled = enabled,
+            leadingIcon = leading ?: if (selected) ({
+                Icon(
+                    androidx.compose.material.icons.Icons.Rounded.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(androidx.compose.material3.FilterChipDefaults.IconSize),
+                )
+            }) else null,
+        )
+        return
+    }
     if (onWash) {
         WashChip(label, selected, onClick, modifier, enabled)
         return
@@ -169,8 +189,10 @@ fun MeloChip(
     val interactions = remember { MutableInteractionSource() }
     val colors = MaterialTheme.colorScheme
     val washAccent: Color? = null
-    val selectedFill = washAccent ?: colors.primary
-    val selectedInk = if (washAccent == null) colors.onPrimary
+    // Neo-Brutalism: a chosen chip is a yellow sticker outlined in ink.
+    val brutal = `in`.melo.ui.theme.isBrutalDesign()
+    val selectedFill = washAccent ?: if (brutal) colors.primaryContainer else colors.primary
+    val selectedInk = if (brutal) colors.onPrimaryContainer else if (washAccent == null) colors.onPrimary
         else if (washAccent.luminance() > 0.5f) Color.Black else Color.White
     val background by animateColorAsState(
         if (selected) selectedFill else colors.controlFill, MeloMotion.fast(), label = "chipBackground",
@@ -178,7 +200,8 @@ fun MeloChip(
     val foreground by animateColorAsState(
         if (selected) selectedInk else colors.label, MeloMotion.fast(), label = "chipForeground",
     )
-    val glassy = washAccent != null && !selected
+    val styled = `in`.melo.ui.glass.LocalMeloSurface.current.style != `in`.melo.ui.glass.MeloSurfaceStyle.GLASS
+    val glassy = (washAccent != null || styled) && !selected
     Box(
         modifier = modifier
             .heightIn(min = MeloLayout.ControlSize)
@@ -193,6 +216,7 @@ fun MeloChip(
             Modifier.height(ChipHeight)
                 .then(
                     if (glassy) Modifier.meloPageGlass(MeloLayout.PillShape)
+                    else if (brutal) Modifier.brutalSticker(MeloLayout.PillShape, background)
                     else Modifier.clip(MeloLayout.PillShape).background(background)
                 )
                 .padding(horizontal = MeloLayout.Space4),
@@ -257,7 +281,10 @@ private fun WashChip(label: String, selected: Boolean, onClick: () -> Unit, modi
     Box(
         modifier = modifier
             .heightIn(min = MeloLayout.ControlSize)
-            .selectable(selected = selected, enabled = enabled, role = Role.Tab) {
+            .selectable(
+                selected = selected, enabled = enabled, role = Role.Tab,
+                interactionSource = remember { MutableInteractionSource() }, indication = null,
+            ) {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             },
@@ -282,7 +309,7 @@ private fun WashChip(label: String, selected: Boolean, onClick: () -> Unit, modi
     }
 }
 
-private val WashChipShape = androidx.compose.foundation.shape.RoundedCornerShape(MeloLayout.CornerCard)
+private val WashChipShape get() = androidx.compose.foundation.shape.RoundedCornerShape(MeloLayout.CornerCard)
 private const val WashChipFill = 0.86f
 private const val WashChipFillMs = 240
 private const val WashChipPressScale = 0.88f

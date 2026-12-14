@@ -47,8 +47,25 @@ fun MeloLargeTopBar(
     scrolledContainerColor: Color = barMaterialColor(),
     showHairline: Boolean = true,
 ) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        // Material 3's large top app bar, collapsing to the small bar on the scrolled container.
+        LargeTopAppBar(
+            title = { Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            modifier = modifier,
+            navigationIcon = navigationIcon,
+            actions = actions,
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = if (containerColor == Color.Transparent) MaterialTheme.colorScheme.surface else containerColor,
+            ),
+            scrollBehavior = scrollBehavior,
+        )
+        return
+    }
     val colors = MaterialTheme.colorScheme
-    val hairline = colors.separator
+    // Neo-Brutalism rules the collapsed bar off with a full ink line instead of a hairline.
+    val brutal = `in`.melo.ui.theme.isBrutalDesign()
+    val hairline = if (brutal) colors.outline else colors.separator
+    val rule = if (brutal) `in`.melo.ui.theme.BrutalTokens.Border else MeloLayout.Hairline
     LargeTopAppBar(
         title = {
             Text(
@@ -60,8 +77,8 @@ fun MeloLargeTopBar(
             drawContent()
             val shown = scrollBehavior.state.collapsedFraction
             if (showHairline && shown > 0f) {
-                val y = size.height - MeloLayout.Hairline.toPx() / 2f
-                drawLine(hairline, Offset(0f, y), Offset(size.width, y), MeloLayout.Hairline.toPx(), alpha = shown)
+                val y = size.height - rule.toPx() / 2f
+                drawLine(hairline, Offset(0f, y), Offset(size.width, y), rule.toPx(), alpha = shown)
             }
         },
         navigationIcon = navigationIcon,

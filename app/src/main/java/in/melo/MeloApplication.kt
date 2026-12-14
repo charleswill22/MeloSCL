@@ -28,6 +28,7 @@ class MeloApplication : Application(), ImageLoaderFactory {
         val analyticsEnabled = SettingsStore.get(this).settings.value.analyticsEnabled
         `in`.melo.data.CrashReporting.setEnabled(SettingsStore.get(this).settings.value.crashReportsEnabled)
         `in`.melo.data.MeloTelemetry.initialize(this)
+        `in`.melo.together.Together.init(this)
         UsageAnalytics.setEnabled(this, analyticsEnabled)
         `in`.melo.data.diagnostics.DiagnosticLog.init(this)
         `in`.melo.data.diagnostics.DiagnosticLog.catchCrashes()
@@ -53,12 +54,14 @@ class MeloApplication : Application(), ImageLoaderFactory {
             DiskCache.Builder().directory(File(noBackupFilesDir, "image-cache")).maxSizeBytes(IMAGE_CACHE_BYTES).build()
         }
         .respectCacheHeaders(false)
-        // Every cover at its sharpest, whatever size the list it came from asked for.
+        // A cover at its sharpest, whatever size the list it came from asked for; only a thumbnail
+        // is fetched at a small size, so a page of search results is not a page of full-size files.
         .components {
-            add(coil.map.Mapper<String, String> { data, _ -> `in`.melo.data.highestArtwork(data) })
-            add(coil.map.Mapper<android.net.Uri, android.net.Uri> { data, _ ->
+            add(`in`.melo.data.LocalTrackArtFetcher.Factory())
+            add(coil.map.Mapper<String, String> { data, options -> `in`.melo.data.artworkForDisplay(data, displayedPx(options)) })
+            add(coil.map.Mapper<android.net.Uri, android.net.Uri> { data, options ->
                 if (data.scheme == "http" || data.scheme == "https") {
-                    android.net.Uri.parse(`in`.melo.data.highestArtwork(data.toString()))
+                    android.net.Uri.parse(`in`.melo.data.artworkForDisplay(data.toString(), displayedPx(options)))
                 } else data
             })
         }
@@ -70,6 +73,13 @@ class MeloApplication : Application(), ImageLoaderFactory {
             }.build()
         }
         .build()
+
+    /** The long side the cover is drawn at, or null when either side is not known yet. */
+    private fun displayedPx(options: coil.request.Options): Int? {
+        val width = (options.size.width as? coil.size.Dimension.Pixels)?.px ?: return null
+        val height = (options.size.height as? coil.size.Dimension.Pixels)?.px ?: return null
+        return maxOf(width, height)
+    }
 
     private companion object { const val IMAGE_CACHE_BYTES = 1024L * 1024 * 1024 }
 }

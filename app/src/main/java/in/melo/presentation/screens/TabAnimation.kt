@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.screens
 
+import `in`.melo.ui.theme.MeloMotion
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -59,8 +60,8 @@ fun TabAnimation(
 ) {
     val selected = index == selectedIndex
     val haptics = LocalHapticFeedback.current
-    val background by animateColorAsState(if (selected) selectedColor else unselectedColor, tween(200), label = "tabFill")
-    val ink by animateColorAsState(if (selected) onSelectedColor else onUnselectedColor, tween(200), label = "tabInk")
+    val background by animateColorAsState(if (selected) selectedColor else unselectedColor, tween(MeloMotion.Standard), label = "tabFill")
+    val ink by animateColorAsState(if (selected) onSelectedColor else onUnselectedColor, tween(MeloMotion.Standard), label = "tabInk")
 
     val press = remember { MutableInteractionSource() }
     Box(

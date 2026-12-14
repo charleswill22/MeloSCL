@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -42,7 +43,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
@@ -51,12 +51,16 @@ import coil.size.Size
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import androidx.navigation.NavHostController
+import `in`.melo.utils.formatSongCount
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.Column
 import `in`.melo.data.Music
 import `in`.melo.data.model.toAlbum
-import `in`.melo.presentation.components.ExpressiveScrollBar
 import `in`.melo.presentation.components.MiniPlayerHeight
 import `in`.melo.ui.theme.LocalMeloDarkTheme
-import `in`.melo.ui.theme.LocalShowScrollbar
 import `in`.melo.presentation.viewmodel.PlayerViewModel
 
 
@@ -68,174 +72,119 @@ import androidx.compose.foundation.lazy.LazyListState
 internal fun CollectionDetailLayout(
     item: Music, count: Int, ui: PlayerViewModel, navController: NavHostController,
     lazyListState: LazyListState,
-    /** Items above the visible start of the list, revealed by pulling down once the header is open. */
-    hiddenLeadingItems: Int = 0,
+    /** Buttons at the bar's right end, over the picture. */
+    trailing: @Composable () -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
     val isDarkTheme = LocalMeloDarkTheme.current
     val settings by ui.settings.collectAsStateWithLifecycle()
     val palette = rememberPagePalette(item.imageUrl.takeIf { settings.detailPageTint }, isDarkTheme)
-    val base = if (settings.detailPageTint) MaterialTheme.colorScheme.tintedBy(palette) else MaterialTheme.colorScheme
-    val configuration = LocalConfiguration.current
+    val base = if (settings.detailPageTint) MaterialTheme.colorScheme.tintedBy(palette, `in`.melo.ui.theme.isBrutalDesign()) else MaterialTheme.colorScheme
+    ProvidePageChrome(palette, settings.detailPageTint)
+    val window = `in`.melo.sharedui.adaptive.currentWindowLayout
     val density = LocalDensity.current
-    val coroutineScope = rememberCoroutineScope()
     val hasSong by ui.derivedHasSong.collectAsStateWithLifecycle()
     val fabBottomPadding by animateDpAsState(if (hasSong) MiniPlayerHeight + 16.dp else 16.dp, label = "detailBottom")
     MaterialTheme(colorScheme = base) {
         val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val minTopBarHeight = 64.dp + statusBarHeight
-        // The full-screen cover shows the whole square, the page's width tall; on a screen too
-        // wide for that to leave room for the list, the cropped banner stays.
-        val fullScreenCover = settings.fullScreenDetailCover &&
-            configuration.screenWidthDp <= configuration.screenHeightDp * 0.62f
-        val maxTopBarHeight = if (fullScreenCover) configuration.screenWidthDp.dp else 300.dp
-
-        val minTopBarHeightPx = with(density) { minTopBarHeight.toPx() }
-        val maxTopBarHeightPx = with(density) { maxTopBarHeight.toPx() }
-        val headerImageRequestSize = remember(
-            configuration.screenWidthDp,
-            density.density,
-            maxTopBarHeightPx
-        ) {
-            Size(
-                width = with(density) { configuration.screenWidthDp.dp.roundToPx() },
-                height = maxTopBarHeightPx.roundToInt()
-            )
+        // The cover sits behind the list and the list scrolls over it: the cover rises a fraction
+        // of the scroll and fades while the title climbs, then holds under the bar. It is shown
+        // whole, below the status bar, with the title under it rather than over its foot.
+        // As wide as the screen on a phone; a tablet or a turned screen caps it by height, so
+        // the title and the play button stay in view under it.
+        val screenWidth = window.width
+        val coverSize = minOf(screenWidth, window.height * `in`.melo.ui.theme.MeloLayout.ArtMaxScreenShare)
+        val cover = CoverFrame(statusBarHeight, coverSize, narrow = coverSize < screenWidth - 1.dp)
+        val artHeight = statusBarHeight + coverSize + 56.dp
+        val artHeightPx = with(density) { (statusBarHeight + coverSize).toPx() }
+        val stopPx = (artHeightPx - with(density) { minTopBarHeight.toPx() }).coerceAtLeast(1f)
+        val requestSize = remember(coverSize, density.density, artHeightPx) {
+            Size(with(density) { coverSize.roundToPx() }, with(density) { coverSize.roundToPx() })
         }
-
-        val topBarHeight = remember(maxTopBarHeightPx) { Animatable(maxTopBarHeightPx) }
-        val collapseFraction by remember(minTopBarHeightPx, maxTopBarHeightPx) {
+        val scrolledPx by remember(stopPx) {
             derivedStateOf {
-                1f - ((topBarHeight.value - minTopBarHeightPx) / (maxTopBarHeightPx - minTopBarHeightPx)).coerceIn(
-                    0f,
-                    1f
-                )
+                if (lazyListState.firstVisibleItemIndex == 0) lazyListState.firstVisibleItemScrollOffset.toFloat() else stopPx
             }
         }
+        val collapseFraction by remember(stopPx) { derivedStateOf { (scrolledPx / stopPx).coerceIn(0f, 1f) } }
+        val album = item.toAlbum()
+        val metaLine = listOfNotNull(album.year.takeIf { it > 0 }?.toString(), formatSongCount(count)).joinToString(" · ")
 
-        val nestedScrollConnection = remember {
-            object : NestedScrollConnection {
-                override fun onPreScroll(
-                    available: Offset,
-                    source: NestedScrollSource
-                ): Offset {
-                    val delta = available.y
-                    val isScrollingDown = delta < 0
-
-                    if (!isScrollingDown && !lazyListState.atCollectionTop(hiddenLeadingItems)) {
-                        return Offset.Zero
-                    }
-
-                    val previousHeight = topBarHeight.value
-                    val newHeight =
-                        (previousHeight + delta).coerceIn(minTopBarHeightPx, maxTopBarHeightPx)
-                    val consumed = newHeight - previousHeight
-
-                    if (consumed.roundToInt() != 0) {
-                        coroutineScope.launch {
-                            topBarHeight.snapTo(newHeight)
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            val listBackdrop = rememberPageBackdrop(blurAllowed = !settings.disableBlur)
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .then(if (listBackdrop != null) Modifier.layerBackdrop(listBackdrop) else Modifier),
+            ) {
+                ArtistArtLayer(
+                    url = item.imageUrl,
+                    artHeight = artHeight,
+                    requestSize = requestSize,
+                    scrolled = { scrolledPx },
+                    stop = stopPx,
+                    wash = MaterialTheme.colorScheme.background,
+                    soften = !settings.disableBlur && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S,
+                    cover = cover,
+                )
+                LazyColumn(
+                    state = lazyListState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        top = 0.dp,
+                        // Song rows carry their own 16dp inset, so their artwork lines up with the
+                        // title and back button; header items add the same gutter themselves.
+                        start = 0.dp,
+                        end = 0.dp,
+                        bottom = fabBottomPadding + 80.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(`in`.melo.presentation.components.listSpacing()),
+                ) {
+                    item(key = "collection_header") {
+                        Box(Modifier.fillMaxWidth().padding(top = statusBarHeight + coverSize), contentAlignment = Alignment.BottomCenter) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 4.dp, bottom = 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    text = album.title,
+                                    style = MaterialTheme.typography.displaySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (album.artist.isNotBlank()) Text(
+                                    text = album.artist,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = metaLine,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
-
-                    val canConsumeScroll = !(isScrollingDown && newHeight == minTopBarHeightPx)
-                    return if (canConsumeScroll) Offset(0f, consumed) else Offset.Zero
-                }
-
-                override suspend fun onPostFling(
-                    consumed: Velocity,
-                    available: Velocity
-                ): Velocity {
-                    return super.onPostFling(consumed, available)
+                    content()
                 }
             }
-        }
-
-        LaunchedEffect(lazyListState.isScrollInProgress) {
-            if (!lazyListState.isScrollInProgress) {
-                val shouldExpand =
-                    topBarHeight.value > (minTopBarHeightPx + maxTopBarHeightPx) / 2
-                val canExpand = lazyListState.atCollectionTop(hiddenLeadingItems)
-
-                val targetValue = if (shouldExpand && canExpand) {
-                    maxTopBarHeightPx
-                } else {
-                    minTopBarHeightPx
-                }
-
-                if (topBarHeight.value != targetValue) {
-                    coroutineScope.launch {
-                        topBarHeight.animateTo(
-                            targetValue,
-                            spring(stiffness = Spring.StiffnessMedium)
-                        )
-                    }
-                }
-            }
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    color = MaterialTheme.colorScheme.background
-                )
-                .nestedScroll(nestedScrollConnection)
-        ) {
-            val currentTopBarHeightDp = with(density) { topBarHeight.value.toDp() }
-            val showScrollBar =
-                LocalShowScrollbar.current &&
-                collapseFraction > 0.95f &&
-                    (lazyListState.canScrollForward || lazyListState.canScrollBackward)
-
-            val listBackdrop = rememberPageBackdrop(blurAllowed = !settings.disableBlur)
-            LazyColumn(
-                state = lazyListState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(if (listBackdrop != null) Modifier.layerBackdrop(listBackdrop) else Modifier)
-                    .offset {
-                        val extraHeight =
-                            (topBarHeight.value - minTopBarHeightPx).roundToInt()
-                        IntOffset(0, extraHeight)
-                    },
-                contentPadding = PaddingValues(
-                    top = minTopBarHeight + 8.dp,
-                    // Song rows carry their own 16dp inset, so their artwork lines up with the
-                    // title and back button; header items add the same gutter themselves.
-                    start = 0.dp,
-                    end = if (showScrollBar) 8.dp else 0.dp,
-                    bottom = fabBottomPadding + 80.dp // To account for FAB
-                ),
-                verticalArrangement = Arrangement.spacedBy(`in`.melo.presentation.components.listSpacing()),
-                content = content,
-            )
-
-            if (showScrollBar) {
-                ExpressiveScrollBar(
-                    listState = lazyListState,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(
-                            top = minTopBarHeight + 12.dp,
-                            bottom = fabBottomPadding + 80.dp
-                        )
-                )
-            }
-
-            CollapsingAlbumTopBar(
-                album = item.toAlbum(),
-                songsCount = count,
+            CustomCollapsingTopBar(
+                title = album.title,
                 collapseFraction = collapseFraction,
-                headerHeight = currentTopBarHeightDp,
-                headerImageRequestSize = headerImageRequestSize,
+                height = minTopBarHeight,
                 artTopLuminance = palette.topLuminance,
                 listBackdrop = listBackdrop,
                 onBackPressed = { navController.popBackStack() },
+                trailing = trailing,
             )
-                }
+        }
     }
 }
-
-/** At the start of the list, hidden leading items (shown or not) excepted. */
-private fun LazyListState.atCollectionTop(hidden: Int): Boolean =
-    firstVisibleItemIndex < hidden || (firstVisibleItemIndex == hidden && firstVisibleItemScrollOffset == 0)

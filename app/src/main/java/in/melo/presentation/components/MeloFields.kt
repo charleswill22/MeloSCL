@@ -8,94 +8,52 @@
  */
 package `in`.melo.presentation.components
 
-import `in`.melo.ui.glass.meloLightGlass
-import `in`.melo.presentation.icons.MeloIcons
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import `in`.melo.ui.theme.brutalSurface
 import androidx.compose.foundation.layout.Box
+import `in`.melo.ui.glass.meloLightGlass
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
 import `in`.melo.ui.theme.MeloLayout
-import `in`.melo.ui.theme.MeloMotion
-import `in`.melo.ui.theme.controlFill
 import `in`.melo.ui.theme.label
 import `in`.melo.ui.theme.secondaryLabel
 
 /**
- * The search field: a grey pill with a magnifier, the text, and a clear button once
- * something is typed, as iOS draws it. No outline, no label floating above it.
+ * The Liquid Glass pill behind the search fields on Search and Settings. Under Material 3 it is
+ * the search bar's own container: a full pill in the scheme's high surface container.
  */
 @Composable
-fun MeloSearchField(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    placeholder: String,
-    modifier: Modifier = Modifier,
-    onSearch: (String) -> Unit = {},
-    clearDescription: String? = null,
-    searchIconDescription: String? = null,
-) {
-    val colors = MaterialTheme.colorScheme
-    val text = MaterialTheme.typography.bodyLarge.copy(color = colors.label)
-    BasicTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        modifier = modifier,
-        singleLine = true,
-        textStyle = text,
-        cursorBrush = SolidColor(colors.primary),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearch(query) }),
-        decorationBox = { field ->
-            Row(
-                Modifier.fillMaxWidth().height(SearchFieldHeight)
-                    .meloLightGlass(MeloLayout.PillShape, carriesText = true).padding(start = MeloLayout.Space3),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MeloLayout.Space2),
-            ) {
-                Icon(MeloIcons.Search, searchIconDescription, Modifier.size(MeloLayout.IconMedium), tint = colors.secondaryLabel)
-                Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text(placeholder, style = text, color = colors.secondaryLabel, maxLines = 1)
-                    field()
-                }
-                AnimatedVisibility(query.isNotEmpty(), enter = fadeIn(MeloMotion.fast()), exit = fadeOut(MeloMotion.fast())) {
-                    IconButton(onClick = { onQueryChange("") }, Modifier.size(SearchFieldHeight)) {
-                        Icon(MeloIcons.Cancel, clearDescription, Modifier.size(MeloLayout.IconMedium), tint = colors.secondaryLabel)
-                    }
-                }
-            }
-        },
+fun searchFieldSurface(): Modifier =
+    if (`in`.melo.ui.theme.isMaterialDesign()) Modifier.background(
+        androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh,
+        androidx.compose.foundation.shape.CircleShape,
     )
-}
+    else Modifier.meloLightGlass(MeloLayout.PillShape, carriesText = true)
 
-/** How tall the [MeloSearchField] pill is. Its row is padded out to a full touch target by its caller. */
-val SearchFieldHeight = 40.dp
+/**
+ * How tall the search pill is. Its row is padded out to a full touch target by its caller.
+ * Material 3's search bar is 56dp tall.
+ */
+val SearchFieldHeight get() = when {
+    `in`.melo.ui.theme.MeloDesign.material -> 56.dp
+    `in`.melo.ui.theme.MeloDesign.brutal -> 44.dp
+    else -> 40.dp
+}
 
 /**
  * What a page shows in place of its content when there is none to show: nothing found,
@@ -112,12 +70,26 @@ fun MeloMessageState(
     onAction: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
+    // Neo-Brutalism: the glyph sits on a yellow sticker and the way out is an outlined yellow key.
+    val brutal = `in`.melo.ui.theme.isBrutalDesign()
     Column(
         modifier.fillMaxWidth().padding(horizontal = MeloLayout.Space8, vertical = MeloLayout.Space8),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(MeloLayout.Space2),
     ) {
-        if (icon != null) Icon(
+        if (icon != null && brutal) Box(
+            Modifier
+                .padding(bottom = MeloLayout.Space3)
+                .size(BrutalMessageTile)
+                .brutalSurface(
+                    androidx.compose.foundation.shape.RoundedCornerShape(`in`.melo.ui.theme.BrutalTokens.CornerLarge),
+                    colors.primaryContainer,
+                    colors.outline,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, Modifier.size(MessageIconSize - 8.dp), tint = colors.onPrimaryContainer)
+        } else if (icon != null) Icon(
             icon, null, Modifier.padding(bottom = MeloLayout.Space2).size(MessageIconSize), tint = colors.secondaryLabel,
         )
         Text(
@@ -128,11 +100,21 @@ fun MeloMessageState(
             message, Modifier.widthIn(max = MessageMaxWidth), style = MaterialTheme.typography.bodyMedium,
             color = colors.secondaryLabel, textAlign = TextAlign.Center,
         )
-        if (action != null && onAction != null) TextButton(onClick = onAction) {
-            Text(action, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = colors.primary)
+        if (action != null && onAction != null) TextButton(
+            onClick = onAction,
+            modifier = if (brutal) Modifier
+                .padding(top = MeloLayout.Space2)
+                .brutalSurface(androidx.compose.foundation.shape.CircleShape, colors.primaryContainer, colors.outline)
+            else Modifier,
+        ) {
+            Text(
+                action, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                color = if (brutal) colors.onPrimaryContainer else colors.primary,
+            )
         }
     }
 }
 
 private val MessageIconSize = 48.dp
+private val BrutalMessageTile = 76.dp
 private val MessageMaxWidth = 320.dp

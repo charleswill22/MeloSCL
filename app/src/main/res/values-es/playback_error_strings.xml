@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shown when a track fails to play. -->
+    <string name="playback_error_connection">Se interrumpió la conexión de audio. Comprueba la red y vuelve a intentarlo.</string>
+    <string name="playback_error_stream">No se pudo obtener el flujo de audio. Vuelve a intentarlo en un momento.</string>
+    <string name="playback_error_authorization">No se pudo obtener la autorización de reproducción. Vuelve a intentarlo.</string>
+    <string name="playback_error_not_allowed">Spotify no permite reproducir esta canción en esta sesión.</string>
+    <string name="playback_error_decoding">No se puede decodificar el audio recibido. Vuelve a intentarlo o elige otra canción.</string>
+    <string name="playback_error_output">No se pudo iniciar la salida de audio. Comprueba el dispositivo de audio y vuelve a intentarlo.</string>
+    <string name="playback_error_generic">No se puede reproducir esta canción. Vuelve a intentarlo o elige otra canción.</string>
+    <string name="playback_error_start">No se pudo iniciar el reproductor.</string>
+    <string name="playback_error_offline">Esta canción no está disponible sin conexión.</string>
+    <string name="favorites_cannot_change">Este elemento no se puede cambiar en tus favoritos.</string>
+</resources>

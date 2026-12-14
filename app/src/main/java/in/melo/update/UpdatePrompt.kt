@@ -8,6 +8,7 @@
  */
 package `in`.melo.update
 
+import `in`.melo.ui.theme.MeloMotion
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
@@ -255,7 +256,7 @@ private fun ReleaseCard(
                     },
                 ).uppercase(androidx.compose.ui.platform.LocalConfiguration.current.locales[0]),
                 color = accent,
-                fontSize = 11.sp,
+                fontSize = `in`.melo.ui.theme.meloTextSize(11.sp, androidx.compose.material3.MaterialTheme.typography.labelSmall),
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.4.sp,
             )
@@ -263,8 +264,8 @@ private fun ReleaseCard(
             Text(
                 text = "Melo $version",
                 color = colors.label,
-                fontSize = 28.sp,
-                lineHeight = 32.sp,
+                fontSize = `in`.melo.ui.theme.meloTextSize(28.sp, androidx.compose.material3.MaterialTheme.typography.headlineMedium),
+                lineHeight = `in`.melo.ui.theme.meloLineHeight(32.sp, androidx.compose.material3.MaterialTheme.typography.headlineMedium),
                 fontWeight = FontWeight.Bold,
                 letterSpacing = (-0.4).sp,
             )
@@ -277,7 +278,7 @@ private fun ReleaseCard(
                     else -> stringResource(R.string.update_you_have, BuildConfig.VERSION_NAME)
                 },
                 color = colors.secondaryLabel,
-                fontSize = 14.sp,
+                fontSize = `in`.melo.ui.theme.meloTextSize(14.sp, androidx.compose.material3.MaterialTheme.typography.bodyMedium),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 24.dp),
             )
@@ -290,7 +291,7 @@ private fun ReleaseCard(
         }
         AnimatedContent(
             targetState = phase,
-            transitionSpec = { fadeIn(tween(220, delayMillis = 60)) togetherWith fadeOut(tween(120)) using SizeTransform(clip = false) },
+            transitionSpec = { fadeIn(tween(MeloMotion.Standard, delayMillis = 60)) togetherWith fadeOut(tween(MeloMotion.Fast)) using SizeTransform(clip = false) },
             label = "update actions",
         ) { shown ->
             Column(
@@ -320,9 +321,9 @@ private fun ReleaseCard(
                                 text = if (current != null && current.total > 0) stringResource(R.string.update_progress_of, megabytes(current.done), megabytes(current.total))
                                     else stringResource(R.string.update_downloaded, megabytes(current?.done ?: 0)),
                                 color = colors.secondaryLabel,
-                                fontSize = 13.sp,
+                                fontSize = `in`.melo.ui.theme.meloTextSize(13.sp, androidx.compose.material3.MaterialTheme.typography.labelLarge),
                             )
-                            if (fraction != null) Text("${(fraction * 100).toInt()}%", color = colors.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            if (fraction != null) Text("${(fraction * 100).toInt()}%", color = colors.label, fontSize = `in`.melo.ui.theme.meloTextSize(13.sp, androidx.compose.material3.MaterialTheme.typography.labelLarge), fontWeight = FontWeight.SemiBold)
                         }
                         SecondaryRow(colors, stringResource(R.string.update_cancel) to onDismiss)
                     }
@@ -353,7 +354,7 @@ private fun ReleaseCard(
     }
 }
 
-private val BadgeShape = RoundedCornerShape(20.dp)
+private val BadgeShape get() = `in`.melo.ui.theme.meloRounded(20.dp)
 private val DiscordBlurple = Color(0xFF5865F2)
 
 /** A card's badge, on a soft glow of [glow] that reaches past it without taking room. */
@@ -402,7 +403,7 @@ private fun CommunityCard(onJoin: () -> Unit, onDismiss: () -> Unit) {
             Text(
                 text = stringResource(R.string.community_invite_eyebrow).uppercase(androidx.compose.ui.platform.LocalConfiguration.current.locales[0]),
                 color = if (LocalMeloDarkTheme.current) Color(0xFF9AA2FF) else DiscordBlurple,
-                fontSize = 11.sp,
+                fontSize = `in`.melo.ui.theme.meloTextSize(11.sp, androidx.compose.material3.MaterialTheme.typography.labelSmall),
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.4.sp,
             )
@@ -410,8 +411,8 @@ private fun CommunityCard(onJoin: () -> Unit, onDismiss: () -> Unit) {
             Text(
                 text = stringResource(R.string.community_invite_title),
                 color = colors.label,
-                fontSize = 26.sp,
-                lineHeight = 31.sp,
+                fontSize = `in`.melo.ui.theme.meloTextSize(26.sp, androidx.compose.material3.MaterialTheme.typography.headlineSmall),
+                lineHeight = `in`.melo.ui.theme.meloLineHeight(31.sp, androidx.compose.material3.MaterialTheme.typography.headlineSmall),
                 fontWeight = FontWeight.Bold,
                 letterSpacing = (-0.4).sp,
                 textAlign = TextAlign.Center,
@@ -420,8 +421,8 @@ private fun CommunityCard(onJoin: () -> Unit, onDismiss: () -> Unit) {
             Text(
                 text = stringResource(R.string.community_invite_message),
                 color = colors.secondaryLabel,
-                fontSize = 14.5.sp,
-                lineHeight = 21.sp,
+                fontSize = `in`.melo.ui.theme.meloTextSize(14.5.sp, androidx.compose.material3.MaterialTheme.typography.bodyMedium),
+                lineHeight = `in`.melo.ui.theme.meloLineHeight(21.sp, androidx.compose.material3.MaterialTheme.typography.bodyMedium),
                 textAlign = TextAlign.Center,
             )
         }
@@ -472,16 +473,16 @@ private fun NotesList(blocks: List<NoteBlock>, accent: Color, colors: MeloMenuCo
                 is NoteBlock.Heading -> Text(
                     text = block.text.uppercase(androidx.compose.ui.platform.LocalConfiguration.current.locales[0]),
                     color = colors.secondaryLabel,
-                    fontSize = 11.sp,
+                    fontSize = `in`.melo.ui.theme.meloTextSize(11.sp, androidx.compose.material3.MaterialTheme.typography.labelSmall),
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.2.sp,
                     modifier = Modifier.padding(top = if (index == 0) 0.dp else 8.dp),
                 )
                 is NoteBlock.Bullet -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Box(Modifier.padding(top = 8.dp).size(6.dp).clip(CircleShape).background(accent))
-                    Text(styled(block.spans, colors), color = colors.secondaryLabel, fontSize = 14.5.sp, lineHeight = 21.sp)
+                    Text(styled(block.spans, colors), color = colors.secondaryLabel, fontSize = `in`.melo.ui.theme.meloTextSize(14.5.sp, androidx.compose.material3.MaterialTheme.typography.bodyMedium), lineHeight = `in`.melo.ui.theme.meloLineHeight(21.sp, androidx.compose.material3.MaterialTheme.typography.bodyMedium))
                 }
-                is NoteBlock.Paragraph -> Text(styled(block.spans, colors), color = colors.secondaryLabel, fontSize = 13.5.sp, lineHeight = 19.sp)
+                is NoteBlock.Paragraph -> Text(styled(block.spans, colors), color = colors.secondaryLabel, fontSize = `in`.melo.ui.theme.meloTextSize(13.5.sp, androidx.compose.material3.MaterialTheme.typography.bodyMedium), lineHeight = `in`.melo.ui.theme.meloLineHeight(19.sp, androidx.compose.material3.MaterialTheme.typography.bodyMedium))
                 is NoteBlock.Table -> NotesTable(block, colors)
             }
         }
@@ -495,7 +496,7 @@ private fun NotesList(blocks: List<NoteBlock>, accent: Color, colors: MeloMenuCo
 @Composable
 private fun NotesTable(table: NoteBlock.Table, colors: MeloMenuColors) {
     val rows = if (table.rows.size > 1) table.rows.drop(1) else table.rows
-    val shape = RoundedCornerShape(14.dp)
+    val shape = `in`.melo.ui.theme.meloRounded(14.dp)
     Column(
         Modifier
             .fillMaxWidth()
@@ -507,10 +508,10 @@ private fun NotesTable(table: NoteBlock.Table, colors: MeloMenuColors) {
             if (index > 0) Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
             Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 row.firstOrNull()?.let {
-                    Text(styled(it, colors, plain = colors.label), color = colors.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(styled(it, colors, plain = colors.label), color = colors.label, fontSize = `in`.melo.ui.theme.meloTextSize(13.sp, androidx.compose.material3.MaterialTheme.typography.titleSmall), fontWeight = FontWeight.SemiBold)
                 }
                 row.drop(1).forEach {
-                    Text(styled(it, colors), color = colors.secondaryLabel, fontSize = 13.sp, lineHeight = 18.sp)
+                    Text(styled(it, colors), color = colors.secondaryLabel, fontSize = `in`.melo.ui.theme.meloTextSize(13.sp, androidx.compose.material3.MaterialTheme.typography.bodySmall), lineHeight = `in`.melo.ui.theme.meloLineHeight(18.sp, androidx.compose.material3.MaterialTheme.typography.bodySmall))
                 }
             }
         }
@@ -548,8 +549,8 @@ private fun Caption(text: String, colors: MeloMenuColors, modifier: Modifier = M
     Text(
         text = text,
         color = colors.secondaryLabel,
-        fontSize = 12.5.sp,
-        lineHeight = 17.sp,
+        fontSize = `in`.melo.ui.theme.meloTextSize(12.5.sp, androidx.compose.material3.MaterialTheme.typography.bodySmall),
+        lineHeight = `in`.melo.ui.theme.meloLineHeight(17.sp, androidx.compose.material3.MaterialTheme.typography.bodySmall),
         textAlign = TextAlign.Center,
         modifier = modifier.fillMaxWidth().padding(top = 10.dp),
     )

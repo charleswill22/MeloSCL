@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.screens
 
+import `in`.melo.ui.theme.MeloMotion
 import `in`.melo.presentation.components.MeloPullToRefreshBox
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.TopAppBarDefaults
@@ -138,16 +139,17 @@ fun YouTubeExploreScreen(model: MeloModel, navController: NavHostController, pad
                 else model.selectYouTubeExploreCategory(selected)
             },
             modifier = Modifier.fillMaxSize().background(`in`.melo.presentation.components.pageBackground()),
+            indicatorTop = innerPadding.calculateTopPadding(),
         ) {
             AnimatedContent(
                 targetState = state.selected?.key,
                 transitionSpec = {
                     if (reducedMotion) {
-                        fadeIn(tween(100)) togetherWith fadeOut(tween(100))
+                        fadeIn(tween(MeloMotion.Fast)) togetherWith fadeOut(tween(MeloMotion.Fast))
                     } else {
                         val forward = initialState == null && targetState != null
-                        (fadeIn(tween(190)) + slideInHorizontally(tween(240)) { width -> if (forward) width / 8 else -width / 8 }) togetherWith
-                            (fadeOut(tween(140)) + slideOutHorizontally(tween(200)) { width -> if (forward) -width / 8 else width / 8 })
+                        (fadeIn(tween(MeloMotion.Standard)) + slideInHorizontally(tween(MeloMotion.Standard)) { width -> if (forward) width / 8 else -width / 8 }) togetherWith
+                            (fadeOut(tween(MeloMotion.Fast)) + slideOutHorizontally(tween(MeloMotion.Standard)) { width -> if (forward) -width / 8 else width / 8 })
                     }
                 },
                 label = "explorePageTransition",
@@ -342,9 +344,7 @@ private fun ExploreCategoryPage(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                    Icon(MeloIcons.ArrowBack, stringResource(R.string.explore_back))
-                }
+                `in`.melo.presentation.components.MeloIconButton(MeloIcons.ArrowBack, stringResource(R.string.explore_back), onClick = onBack)
                 Text(
                     category.title,
                     modifier = Modifier.weight(1f).padding(start = 4.dp),

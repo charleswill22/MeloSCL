@@ -50,12 +50,15 @@ fun AppNavigation(
     val reducedMotion = rememberReducedMotion()
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
-    val transitions = remember(reducedMotion, density, layoutDirection) {
+    val material = `in`.melo.ui.theme.isMaterialDesign()
+    val transitions = remember(reducedMotion, density, layoutDirection, material) {
         PageTransitions(
             reducedMotion = reducedMotion,
             forwardSign = if (layoutDirection == LayoutDirection.Ltr) 1 else -1,
             tabDistancePx = with(density) { 24.dp.roundToPx() },
             detailDistancePx = with(density) { 48.dp.roundToPx() },
+            material = material,
+            sharedAxisDistancePx = with(density) { 30.dp.roundToPx() },
         )
     }
     NavHost(
@@ -110,6 +113,8 @@ fun AppNavigation(
             val browseId = URLDecoder.decode(entry.arguments?.getString("browseId").orEmpty(), "UTF-8")
             `in`.melo.presentation.screens.PodcastDetailScreen(model, navController, browseId)
         }
+        composable(Screen.AudioCache.route) { `in`.melo.presentation.screens.AudioCacheScreen(model, navController) }
+        composable(Screen.DownloadedSongs.route) { `in`.melo.presentation.screens.DownloadedSongsScreen(model, navController) }
         composable(
             Screen.SettingsCategory.route,
             arguments = listOf(navArgument("categoryId") { type = NavType.StringType }),

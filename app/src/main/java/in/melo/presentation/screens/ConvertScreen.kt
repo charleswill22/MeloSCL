@@ -44,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import `in`.melo.presentation.components.meloPanel
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -281,9 +282,10 @@ private fun ConversionRowItem(row: ConversionRow, enabled: Boolean, onOpen: () -
         else -> colors.onSurface
     }
     val strike = if (row.removed) TextDecoration.LineThrough else null
+    // The theme's card: flat under Google, glass under Melo and Apple, outlined under Neo-Brutalism.
     Surface(
-        color = background, contentColor = content, shape = MeloLayout.PanelShape,
-        modifier = Modifier.fillMaxWidth().alpha(if (row.removed) 0.6f else 1f),
+        color = androidx.compose.ui.graphics.Color.Transparent, contentColor = content, shape = MeloLayout.PanelShape,
+        modifier = Modifier.fillMaxWidth().alpha(if (row.removed) 0.6f else 1f).meloPanel(MeloLayout.PanelShape, background),
         onClick = onOpen, enabled = enabled && row.state != MatchState.Searching,
     ) {
         Row(Modifier.padding(start = 12.dp, top = MeloLayout.Space3, bottom = MeloLayout.Space3, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {

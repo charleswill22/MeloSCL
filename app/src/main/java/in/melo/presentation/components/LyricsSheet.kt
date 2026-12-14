@@ -8,6 +8,8 @@
  */
 package `in`.melo.presentation.components
 
+import `in`.melo.ui.theme.MeloMotion
+import `in`.melo.sharedui.adaptive.readableWidth
 import `in`.melo.ui.glass.MeloAlertDialog
 import `in`.melo.presentation.icons.MeloIcons
 import `in`.melo.ui.theme.MeloAlpha
@@ -335,6 +337,8 @@ fun LyricsSheet(
     // lyrics change; everything below reads the translated copy.
     var translatedLyrics by remember(currentSong?.id, sourceLyrics) { mutableStateOf<Lyrics?>(null) }
     var translating by remember(currentSong?.id, sourceLyrics) { mutableStateOf(false) }
+    // Set when the menu turns an automatic translation off, so this song keeps its original lyrics.
+    var autoTranslationDismissed by remember(currentSong?.id, sourceLyrics) { mutableStateOf(false) }
     val lyrics = translatedLyrics ?: sourceLyrics
 
     val hasTranslatedLyrics = remember(lyrics) {
@@ -409,6 +413,26 @@ fun LyricsSheet(
     val translatingMessage = stringResource(R.string.lyrics_translating_to, translationLanguageName)
     val alreadyInLanguageMessage = stringResource(R.string.lyrics_already_in_language, translationLanguageName)
     val translationUnavailableMessage = stringResource(R.string.lyrics_translation_unavailable)
+    val autoTranslateLyrics by remember(context) { SettingsStore.get(context).settings.map { it.autoTranslateLyrics } }
+        .collectAsStateWithLifecycle(initialValue = false)
+
+    // With automatic translation on, each song's lyrics are translated as they arrive, the same way
+    // the menu does it but without its messages: a song already in the language just stays as it is.
+    LaunchedEffect(currentSong?.id, sourceLyrics, autoTranslateLyrics, translationTarget) {
+        val song = currentSong
+        val source = sourceLyrics
+        if (!autoTranslateLyrics || autoTranslationDismissed || translatedLyrics != null || translating) return@LaunchedEffect
+        if (song == null || source == null) return@LaunchedEffect
+        translating = true
+        try {
+            val result = LyricsTranslation.translate(song.id, LyricsTranslation.sourceLines(source), translationTarget)
+            if (result is LyricsTranslation.Result.Translated) {
+                translatedLyrics = LyricsTranslation.apply(source, result.lines)
+            }
+        } finally {
+            translating = false
+        }
+    }
 
     // Apply FLAG_KEEP_SCREEN_ON via the window when enabled
     val view = LocalView.current
@@ -466,7 +490,7 @@ fun LyricsSheet(
             dampingRatio = Spring.DampingRatioLowBouncy
         )
     } else {
-        tween(durationMillis = 450, easing = FastOutSlowInEasing)
+        tween(durationMillis = MeloMotion.Slow, easing = FastOutSlowInEasing)
     }
 
     var showFetchLyricsDialog by remember { mutableStateOf(false) }
@@ -701,7 +725,7 @@ fun LyricsSheet(
                         }
 
                         coroutineScope.launch {
-                             swipeProgress.animateTo(0f, tween(200))
+                             swipeProgress.animateTo(0f, tween(MeloMotion.Standard))
                              dragOffset = 0f
                         }
                     },
@@ -709,7 +733,7 @@ fun LyricsSheet(
                         isSwipeActive = false
                         dragOffset = 0f
                         coroutineScope.launch {
-                            swipeProgress.animateTo(0f, tween(200))
+                            swipeProgress.animateTo(0f, tween(MeloMotion.Standard))
                         }
                     },
                     onDrag = { change, dragAmount ->
@@ -1064,8 +1088,7 @@ fun LyricsSheet(
             }
             // Landscape has the height for a few lines only, so the lyrics take the start side and
             // the controls stand in a panel at the end, which immersive mode folds away.
-            val wideLyrics = LocalConfiguration.current.orientation ==
-                android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            val wideLyrics = `in`.melo.sharedui.adaptive.currentWindowLayout.isWide
             if (wideLyrics) {
                 Row(lyricsTapModifier) {
                     lyricsPane(Modifier.weight(1f).fillMaxHeight())
@@ -1084,14 +1107,16 @@ fun LyricsSheet(
                 }
             } else {
                 Column(lyricsTapModifier) {
-                    lyricsPane(Modifier.align(Alignment.Start).weight(1f).fillMaxWidth())
+                    // A phone's width; wider, the lines stay at a reading measure, centred.
+                    lyricsPane(Modifier.weight(1f).readableWidth(`in`.melo.sharedui.adaptive.ReadingMaxWidth))
                     // Controls Section (Auto-hide in immersive mode)
                     AnimatedVisibility(
                         visible = !immersiveMode,
                         enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
                         exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut()
                     ) {
-                        controlsPane(Modifier.fillMaxWidth())
+                        // Under the lyrics, at the same measure, so their edges line up.
+                        controlsPane(Modifier.readableWidth(`in`.melo.sharedui.adaptive.ReadingMaxWidth))
                     }
                 }
             }
@@ -1120,7 +1145,10 @@ fun LyricsSheet(
                         val song = currentSong
                         val source = sourceLyrics
                         when {
-                            translatedLyrics != null -> translatedLyrics = null
+                            translatedLyrics != null -> {
+                                translatedLyrics = null
+                                autoTranslationDismissed = true
+                            }
                             translating || song == null || source == null -> Unit
                             else -> {
                                 translating = true

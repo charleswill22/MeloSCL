@@ -15,6 +15,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.common.util.StuckPlayerException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheDataSource
@@ -218,13 +219,22 @@ internal class PlaybackRecovery(
 
     // READY alone does not reset the count: a track that fails after its clear lead-in becomes READY
     // again at every retry, and would otherwise stop and restart forever.
-    override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) { attempts = 0 }
+    override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) { attempts = 0; stuckReopens = 0 }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying) skippedInARow = 0 }
 
     override fun onPlayerError(error: PlaybackException) {
         retry?.cancel()
+        // A player that stopped making progress was not refused: it is opened again where it
+        // stopped, apart from the network retries, and never handed to another source for it.
+        stuckRecovery(error, stuckReopens)?.let { action -> if (player.playWhenReady) { recoverStuck(action); return } }
+        if (player.playWhenReady && rescueElsewhere(error)) return
         permanentYouTubeFailure(error)?.let { failure -> if (player.playWhenReady) { skipUnplayable(failure); return } }
+        // A file that has gone is not a network fault: waiting and asking again cannot bring it back.
+        if (player.playWhenReady && isMissingLocalFile(error.errorCode, player.currentMediaItem?.localConfiguration?.uri?.scheme)) {
+            skipMissingFile()
+            return
+        }
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastFailureAt > STABLE_PLAYBACK_MS) attempts = 0
         lastFailureAt = now
@@ -247,6 +257,45 @@ internal class PlaybackRecovery(
     }
 
     private var skippedInARow = 0
+    private var stuckReopens = 0
+
+    private fun recoverStuck(action: StuckRecovery) {
+        val index = player.currentMediaItemIndex
+        val position = player.currentPosition
+        `in`.melo.data.diagnostics.DiagnosticLog.record("stuck", "${action.name.lowercase()} at ${position / 1000}s")
+        if (action == StuckRecovery.Reopen) stuckReopens++
+        retry = scope.launch {
+            delay(RETRY_STEP_MS)
+            if (player.currentMediaItemIndex != index || player.playerError == null || !player.playWhenReady) return@launch
+            when (action) {
+                StuckRecovery.Reopen -> player.seekTo(index, position)
+                // Past its own end, or stuck again at every reopening: the next track plays instead.
+                StuckRecovery.Next -> if (player.hasNextMediaItem()) player.seekToNextMediaItem() else return@launch
+            }
+            player.prepare()
+        }
+    }
+
+    /**
+     * Asks every other source for a track YouTube Music would not play, once per queue item:
+     * see [YouTubeRescue]. Not for a decoder fault or while offline, and not when the add-ons
+     * were already asked first because Direct Source Stream is on.
+     */
+    private fun rescueElsewhere(error: PlaybackException): Boolean {
+        if (!NetworkMonitor.online.value || AudioOutputPolicy.isDecoderFailure(error)) return false
+        val item = player.currentMediaItem ?: return false
+        val uri = item.localConfiguration?.uri ?: return false
+        if (!YouTubeUris.isYouTube(uri) || LosslessUpgrade.isMarked(uri) || YouTubeRescue.isMarked(uri)) return false
+        if (`in`.melo.data.addons.AddonResolver.directStreamActive() || !`in`.melo.data.addons.AddonResolver.anySource()) return false
+        val index = player.currentMediaItemIndex
+        val position = player.currentPosition
+        `in`.melo.data.diagnostics.DiagnosticLog.record("rescue", "YouTube refused ${error.errorCodeName}; asking add-ons")
+        android.util.Log.i("MeloRecovery", "YouTube refused '${item.mediaMetadata.title}'; asking the add-ons")
+        player.replaceMediaItem(index, item.buildUpon().setUri(YouTubeRescue.markedUri(uri.toString())).build())
+        player.seekTo(index, position)
+        player.prepare()
+        return true
+    }
 
     /**
      * Moves past a track YouTube will never play, telling the listener why. Every other listener hears
@@ -258,11 +307,28 @@ internal class PlaybackRecovery(
         val (reason, claimant) = PlaybackSkips.reasonOf(failure)
         val skip = PlaybackSkips.Skip(player.currentMediaItem?.mediaMetadata?.title?.toString().orEmpty(), reason, claimant)
         `in`.melo.data.diagnostics.DiagnosticLog.record("skip", "reason=${reason.name.lowercase()} status=${failure.status}")
-        `in`.melo.data.CrashReporting.nonFatal("track skipped: ${reason.name.lowercase()}", failure)
+        // A takedown, a claim or a region lock is the video's own state, not a fault in Melo:
+        // only a refusal with no reason Melo recognises is worth a report.
+        if (reason == PlaybackSkips.Reason.UNAVAILABLE) {
+            `in`.melo.data.CrashReporting.nonFatal("track skipped: ${reason.name.lowercase()}", failure)
+        }
         retry = scope.launch {
             delay(SKIP_SETTLE_MS)
             if (player.currentMediaItemIndex != index || player.playerError == null) return@launch
             PlaybackSkips.announce(skip)
+            if (++skippedInARow > MAX_SKIPS_IN_A_ROW || !player.hasNextMediaItem()) return@launch
+            player.seekToNextMediaItem()
+            player.prepare()
+        }
+    }
+
+    /** Moves past a local track whose file is gone, so the queue carries on instead of stopping on it. */
+    private fun skipMissingFile() {
+        val index = player.currentMediaItemIndex
+        `in`.melo.data.diagnostics.DiagnosticLog.record("skip", "reason=missing_file")
+        retry = scope.launch {
+            delay(SKIP_SETTLE_MS)
+            if (player.currentMediaItemIndex != index || player.playerError == null) return@launch
             if (++skippedInARow > MAX_SKIPS_IN_A_ROW || !player.hasNextMediaItem()) return@launch
             player.seekToNextMediaItem()
             player.prepare()
@@ -314,6 +380,9 @@ internal class ResilientLoadPolicy : DefaultLoadErrorHandlingPolicy() {
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
         // A track YouTube Music does not have, or refuses to every client, will not appear by retrying.
         if (permanentYouTubeFailure(loadErrorInfo.exception) != null) return C.TIME_UNSET
+        // Nor will YouTube's bot check, while another source can be asked instead.
+        if (`in`.melo.data.youtube.YouTubeBlock.isBotCheck(loadErrorInfo.exception) &&
+            `in`.melo.data.addons.AddonResolver.anySource()) return C.TIME_UNSET
         val base = super.getRetryDelayMsFor(loadErrorInfo)
         return if (base == C.TIME_UNSET) base else minOf(base, MAX_RETRY_DELAY_MS)
     }
@@ -334,8 +403,11 @@ internal fun permanentYouTubeFailure(error: Throwable): `in`.melo.data.youtube.Y
         .filterIsInstance<`in`.melo.data.youtube.YouTubeFailure>().firstOrNull()
         ?.takeIf { it.status in PERMANENT_YOUTUBE_FAILURES }
 
+/** The extra holding a track's full subtitle; the artist field carries only its artist credit. */
+internal const val SUBTITLE = "subtitle"
+
 internal fun musicOf(item: MediaItem) = Music(item.mediaId, item.mediaMetadata.title?.toString().orEmpty(),
-    item.mediaMetadata.artist?.toString().orEmpty(), MusicKind.Track, imageUrl = `in`.melo.playback.CarArtworkProvider.sourceOf(item.mediaMetadata.artworkUri),
+    item.mediaMetadata.extras?.getString(SUBTITLE) ?: item.mediaMetadata.artist?.toString().orEmpty(), MusicKind.Track, imageUrl = `in`.melo.playback.CarArtworkProvider.sourceOf(item.mediaMetadata.artworkUri),
     durationMs = item.mediaMetadata.extras?.getInt("duration") ?: 0, artwork = item.mediaMetadata.extras?.getInt("artwork") ?: 0,
     album = item.mediaMetadata.extras?.getString("album").orEmpty(), mediaUri = item.mediaMetadata.extras?.getString("mediaUri"),
     quality = item.mediaMetadata.extras?.getString("quality").orEmpty())
@@ -343,3 +415,31 @@ internal fun musicOf(item: MediaItem) = Music(item.mediaId, item.mediaMetadata.t
 /** The queue length never expands the prefetch window beyond twenty following tracks. */
 internal fun preloadRange(current: Int, count: Int, following: Int): IntRange =
     if (current !in 0 until count) IntRange.EMPTY else current..minOf(current + following.coerceIn(0, 20), count - 1)
+
+/** What [PlaybackRecovery] does about a player that stopped because it stopped making progress. */
+internal enum class StuckRecovery { Reopen, Next }
+
+/** How often a stuck track is opened again at the same place before the next one plays instead. */
+internal const val MAX_STUCK_REOPENS = 3
+
+/**
+ * The way back from [error] when the player gave up because playback stopped advancing, or null
+ * for any other error. A track still playing past its own length has ended; any other stall is
+ * opened again where it stopped, [MAX_STUCK_REOPENS] times, then moves on. A player held back on
+ * purpose (by an unsuitable output, say) is left alone.
+ */
+@UnstableApi
+internal fun stuckRecovery(error: PlaybackException, reopened: Int): StuckRecovery? {
+    val stuck = generateSequence<Throwable>(error) { it.cause }.take(8)
+        .filterIsInstance<StuckPlayerException>().firstOrNull() ?: return null
+    return when {
+        stuck.stuckType == StuckPlayerException.STUCK_SUPPRESSED -> null
+        stuck.stuckType == StuckPlayerException.STUCK_PLAYING_NOT_ENDING -> StuckRecovery.Next
+        reopened < MAX_STUCK_REOPENS -> StuckRecovery.Reopen
+        else -> StuckRecovery.Next
+    }
+}
+
+/** Whether [errorCode] on an item with this address [scheme] means a local file that is no longer there. */
+internal fun isMissingLocalFile(errorCode: Int, scheme: String?): Boolean =
+    errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND && (scheme == "content" || scheme == "file")

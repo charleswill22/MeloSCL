@@ -100,6 +100,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.ui.Alignment
+import `in`.melo.sharedui.components.longPressMenuClickable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusModifier
@@ -129,7 +130,7 @@ import `in`.melo.ui.theme.LocalMeloDarkTheme
 import `in`.melo.presentation.viewmodel.ColorSchemePair
 import `in`.melo.presentation.viewmodel.PlayerViewModel
 import `in`.melo.presentation.components.SmartImage
-import `in`.melo.presentation.components.ShimmerBox
+import `in`.melo.sharedui.components.ShimmerBox
 import `in`.melo.presentation.components.AutoScrollingTextOnDemand
 import `in`.melo.presentation.components.MeloButton
 import `in`.melo.presentation.components.MeloButtonSize
@@ -144,8 +145,74 @@ import `in`.melo.ui.theme.MeloAlpha
 import `in`.melo.ui.theme.MeloLayout
 
 @Composable
-fun SearchResultSectionHeader(title: String) {
-    `in`.melo.presentation.components.MeloSectionHeader(title, contentPadding = PaddingValues(horizontal = 4.dp))
+fun SearchResultSectionHeader(title: String, onOpen: (() -> Unit)? = null) {
+    `in`.melo.presentation.components.MeloSectionHeader(title, onOpen = onOpen, contentPadding = PaddingValues(horizontal = 4.dp))
+}
+
+/**
+ * The closest match at the head of the All tab, on the theme's own card: its picture, name and kind,
+ * a Play button and the menu. A song plays; anything else plays shuffled, as its row's button does.
+ */
+@Composable
+fun SearchTopResultCard(
+    title: String,
+    subtitle: String,
+    imageModel: Any?,
+    round: Boolean,
+    onOpen: () -> Unit,
+    onPlay: () -> Unit,
+    onMenu: () -> Unit,
+) {
+    `in`.melo.presentation.components.MeloCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth()
+                .longPressMenuClickable(onClick = onOpen, onLongClick = onMenu)
+                .padding(MeloLayout.Space4),
+        ) {
+            Text(
+                text = stringResource(R.string.search_top_result),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(MeloLayout.Space3))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SmartImage(
+                    model = imageModel,
+                    contentDescription = null,
+                    targetSize = SmartImageListTargetSize,
+                    shape = if (round) MeloLayout.ArtistShape else MeloLayout.ArtworkShape,
+                    modifier = Modifier.size(72.dp),
+                )
+                Spacer(Modifier.width(MeloLayout.Space4))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                `in`.melo.presentation.components.MeloRowIconButton(onClick = onMenu) {
+                    Icon(MeloIcons.MoreVert, contentDescription = stringResource(R.string.common_more_options_for, title))
+                }
+            }
+            Spacer(Modifier.height(MeloLayout.Space3))
+            MeloButton(
+                text = stringResource(R.string.common_play),
+                onClick = onPlay,
+                icon = MeloIcons.PlayArrow,
+                size = MeloButtonSize.Medium,
+            )
+        }
+    }
 }
 
 @Composable
@@ -257,6 +324,7 @@ fun SearchFilterChip(
     val labelResId = when (filterType) {
         SearchFilterType.ALL -> R.string.common_all
         SearchFilterType.SONGS -> R.string.library_tab_songs
+        SearchFilterType.VIDEOS -> R.string.search_filter_videos
         SearchFilterType.ALBUMS -> R.string.library_tab_albums
         SearchFilterType.ARTISTS -> R.string.library_tab_artists
         SearchFilterType.PLAYLISTS -> R.string.library_tab_playlists
@@ -333,7 +401,7 @@ fun SearchResultHistoryList(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    IconButton(onClick = { onDelete(item) }) {
+                    `in`.melo.presentation.components.MeloRowIconButton(onClick = { onDelete(item) }) {
                         Icon(MeloIcons.Close, stringResource(R.string.search_cd_delete_search_history_item),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = MeloAlpha.Secondary))
                     }

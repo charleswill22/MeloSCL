@@ -78,7 +78,8 @@ internal fun rememberSheetInteractionState(
             // The collapsed mini player is a rounded rectangle (MiniPlayerCorner), not a capsule.
             useCircularMiniPlayerCapsuleProvider = { false },
             useSmoothShapeProvider = {
-                useSmoothCornersState.value &&
+                // Neo-Brutalism's corners are plain arcs, like every other shape in it.
+                useSmoothCornersState.value && !`in`.melo.ui.theme.MeloDesign.brutal &&
                     !isDraggingState.value &&
                     !playerContentExpansionFraction.isRunning
             }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material You in dark mode: the wallpaper's accent as Material 3's dark primary container. -->
+<resources>
+    <color name="widget_material_container">@android:color/system_accent1_700</color>
+    <color name="widget_material_on_container">@android:color/system_accent1_100</color>
+</resources>

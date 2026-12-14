@@ -209,7 +209,7 @@ internal fun SongMetadataDisplaySection(
             Box(
                 modifier = Modifier
                     .size(height = 42.dp, width = 50.dp)
-                    .playerDockGlass(MeloLayout.PanelShape, chipDark)
+                    .playerDockGlass(if (`in`.melo.ui.theme.isMaterialDesign()) CircleShape else MeloLayout.PanelShape, chipDark)
                     .clickable { onClickLyrics() },
                 contentAlignment = Alignment.Center
             ) {

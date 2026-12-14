@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.components
 
+import `in`.melo.ui.theme.brutalSurface
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -57,6 +58,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -76,6 +78,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -117,9 +121,17 @@ private fun Modifier.meloTouch(source: MutableInteractionSource, enabled: Boolea
 
 /** A grey control's fill: the page's glass, as the tab bar wears it; any other colour as paint. */
 @Composable
-private fun Modifier.controlFill(container: Color, shape: Shape, carriesText: Boolean = false): Modifier =
-    if (container == MaterialTheme.colorScheme.controlFill) meloLightGlass(shape, carriesText)
-    else clip(shape).background(container)
+private fun Modifier.controlFill(container: Color, shape: Shape, carriesText: Boolean = false): Modifier = when {
+    container == MaterialTheme.colorScheme.controlFill -> meloLightGlass(shape, carriesText)
+    // Neo-Brutalism paints any other fill as an outlined block on a small hard shadow.
+    `in`.melo.ui.theme.isBrutalDesign() && container.alpha > 0f -> brutalSurface(
+        shape = shape,
+        fill = container,
+        borderColor = MaterialTheme.colorScheme.outline,
+        shadow = `in`.melo.ui.theme.BrutalTokens.ShadowSmall,
+    )
+    else -> clip(shape).background(container)
+}
 
 // ---------------------------------------------------------------------------------------------
 // Buttons
@@ -140,6 +152,12 @@ fun MeloFilledIconButton(
     pressMotion: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        androidx.compose.material3.FilledIconButton(onClick, modifier, enabled, shape,
+            colors ?: androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(),
+            interactionSource = interactionSource, content = content)
+        return
+    }
     val scheme = MaterialTheme.colorScheme
     val container = colors?.let { if (enabled) it.containerColor else it.disabledContainerColor } ?: scheme.primary
     val ink = colors?.let { if (enabled) it.contentColor else it.disabledContentColor } ?: scheme.onPrimary
@@ -157,6 +175,12 @@ fun MeloTonalIconButton(
     interactionSource: MutableInteractionSource? = null,
     content: @Composable () -> Unit,
 ) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        androidx.compose.material3.FilledTonalIconButton(onClick, modifier, enabled, shape,
+            colors ?: androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(),
+            interactionSource = interactionSource, content = content)
+        return
+    }
     val scheme = MaterialTheme.colorScheme
     val container = colors?.let { if (enabled) it.containerColor else it.disabledContainerColor } ?: scheme.controlFill
     val ink = colors?.let { if (enabled) it.contentColor else it.disabledContentColor } ?: scheme.onSurface
@@ -205,6 +229,14 @@ fun MeloFilledButton(
     interactionSource: MutableInteractionSource? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        // Material's tonal button unless colours are given.
+        androidx.compose.material3.FilledTonalButton(onClick, modifier, enabled,
+            shape = if (shape == MeloLayout.PillShape) androidx.compose.material3.ButtonDefaults.shape else shape,
+            colors = colors ?: androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(),
+            border = border, contentPadding = contentPadding, interactionSource = interactionSource, content = content)
+        return
+    }
     val scheme = MaterialTheme.colorScheme
     val container = colors?.let { if (enabled) it.containerColor else it.disabledContainerColor } ?: scheme.controlFill
     val ink = colors?.let { if (enabled) it.contentColor else it.disabledContentColor } ?: scheme.onSurface
@@ -231,7 +263,7 @@ fun MeloFilledButton(
 // Text field
 // ---------------------------------------------------------------------------------------------
 
-private val FieldShape = RoundedCornerShape(MeloLayout.CornerCard)
+private val FieldShape get() = RoundedCornerShape(MeloLayout.CornerCard)
 
 /**
  * A text field as iOS draws one: a grey rounded fill with the text in it, the [label] as a
@@ -260,8 +292,22 @@ fun MeloTextField(
     interactionSource: MutableInteractionSource? = null,
     shape: Shape = FieldShape,
 ) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        // Material 3's outlined text field, its label floating into the outline.
+        androidx.compose.material3.OutlinedTextField(
+            value = value, onValueChange = onValueChange, modifier = modifier, enabled = enabled,
+            readOnly = readOnly, textStyle = textStyle, label = label, placeholder = placeholder,
+            leadingIcon = leadingIcon, trailingIcon = trailingIcon, supportingText = supportingText,
+            isError = isError, visualTransformation = visualTransformation, keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions, singleLine = singleLine, maxLines = maxLines, minLines = minLines,
+            interactionSource = interactionSource,
+            shape = if (shape == FieldShape) androidx.compose.material3.OutlinedTextFieldDefaults.shape else shape,
+        )
+        return
+    }
     val colors = MaterialTheme.colorScheme
     val source = interactionSource ?: remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
     FieldFrame(modifier, enabled, isError, label, supportingText) {
         BasicTextField(
             value = value,
@@ -279,7 +325,7 @@ fun MeloTextField(
             minLines = minLines,
             interactionSource = source,
             decorationBox = { field ->
-                FieldBox(value.isEmpty(), textStyle, isError, shape, placeholder, leadingIcon, trailingIcon, field)
+                FieldBox(value.isEmpty(), textStyle, isError, shape, placeholder, leadingIcon, trailingIcon, field, focused = focused)
             },
         )
     }
@@ -309,8 +355,22 @@ fun MeloTextField(
     interactionSource: MutableInteractionSource? = null,
     shape: Shape = FieldShape,
 ) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        // Material 3's outlined text field, its label floating into the outline.
+        androidx.compose.material3.OutlinedTextField(
+            value = value, onValueChange = onValueChange, modifier = modifier, enabled = enabled,
+            readOnly = readOnly, textStyle = textStyle, label = label, placeholder = placeholder,
+            leadingIcon = leadingIcon, trailingIcon = trailingIcon, supportingText = supportingText,
+            isError = isError, visualTransformation = visualTransformation, keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions, singleLine = singleLine, maxLines = maxLines, minLines = minLines,
+            interactionSource = interactionSource,
+            shape = if (shape == FieldShape) androidx.compose.material3.OutlinedTextFieldDefaults.shape else shape,
+        )
+        return
+    }
     val colors = MaterialTheme.colorScheme
     val source = interactionSource ?: remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
     FieldFrame(modifier, enabled, isError, label, supportingText) {
         BasicTextField(
             value = value,
@@ -328,7 +388,7 @@ fun MeloTextField(
             minLines = minLines,
             interactionSource = source,
             decorationBox = { field ->
-                FieldBox(value.text.isEmpty(), textStyle, isError, shape, placeholder, leadingIcon, trailingIcon, field)
+                FieldBox(value.text.isEmpty(), textStyle, isError, shape, placeholder, leadingIcon, trailingIcon, field, focused = focused)
             },
         )
     }
@@ -375,14 +435,23 @@ private fun FieldBox(
     leadingIcon: (@Composable () -> Unit)?,
     trailingIcon: (@Composable () -> Unit)?,
     field: @Composable () -> Unit,
+    focused: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
+    // Neo-Brutalism draws a state as its border: red on an error, the accent while typing.
+    val brutal = `in`.melo.ui.theme.isBrutalDesign()
+    val stateBorder = when {
+        brutal && isError -> Modifier.border(`in`.melo.ui.theme.BrutalTokens.Border, colors.error, shape)
+        brutal && focused -> Modifier.border(`in`.melo.ui.theme.BrutalTokens.Border, colors.primary, shape)
+        isError -> Modifier.border(1.dp, colors.error, shape)
+        else -> Modifier
+    }
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 46.dp)
             .meloLightGlass(shape, carriesText = true)
-            .then(if (isError) Modifier.border(1.dp, colors.error, shape) else Modifier)
+            .then(stateBorder)
             .padding(horizontal = MeloLayout.Space3, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MeloLayout.Space2),
@@ -420,6 +489,20 @@ fun MeloProgressBar(
     trackColor: Color = MaterialTheme.colorScheme.controlFill,
     height: Dp = 4.dp,
 ) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        if (progress != null) {
+            androidx.compose.material3.LinearProgressIndicator(progress = progress, modifier = modifier, color = color,
+                trackColor = MaterialTheme.colorScheme.secondaryContainer)
+        } else {
+            androidx.compose.material3.LinearProgressIndicator(modifier = modifier, color = color,
+                trackColor = MaterialTheme.colorScheme.secondaryContainer)
+        }
+        return
+    }
+    // Neo-Brutalism: a thicker pill outlined in ink, filled with the accent.
+    val brutal = `in`.melo.ui.theme.isBrutalDesign()
+    val ink = MaterialTheme.colorScheme.outline
+    val ground = MaterialTheme.colorScheme.surfaceContainerHighest
     val slide = if (progress == null) {
         val transition = rememberInfiniteTransition(label = "progressSlide")
         transition.animateFloat(
@@ -428,6 +511,30 @@ fun MeloProgressBar(
             label = "progressSlide",
         )
     } else null
+    if (brutal) {
+        Canvas(modifier.height(maxOf(height, BrutalProgressHeight))) {
+            val h = size.height
+            val border = `in`.melo.ui.theme.BrutalTokens.Border.toPx()
+            val radius = androidx.compose.ui.geometry.CornerRadius(h / 2f)
+            drawRoundRect(ground, cornerRadius = radius)
+            val (from, to) = if (progress != null) {
+                0f to size.width * progress().coerceIn(0f, 1f)
+            } else {
+                val segment = size.width * 0.3f
+                val start = -segment + (size.width + segment) * slide!!.value
+                start.coerceIn(0f, size.width) to (start + segment).coerceIn(0f, size.width)
+            }
+            if (to > from) clipRect(left = from, right = to) { drawRoundRect(color, cornerRadius = radius) }
+            drawRoundRect(
+                ink,
+                topLeft = Offset(border / 2f, border / 2f),
+                size = androidx.compose.ui.geometry.Size(size.width - border, h - border),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius((h - border) / 2f),
+                style = Stroke(border),
+            )
+        }
+        return
+    }
     Canvas(modifier.height(height)) {
         val h = size.height
         val y = h / 2f
@@ -455,6 +562,15 @@ fun MeloSpinner(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.secondaryLabel,
 ) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        // Material Expressive's loading indicator: a shape morphing as it turns.
+        MaterialLoadingIndicator(modifier.defaultMinSize(24.dp, 24.dp))
+        return
+    }
+    if (`in`.melo.ui.theme.isBrutalDesign()) {
+        BrutalSpinner(modifier, MaterialTheme.colorScheme.outline)
+        return
+    }
     val transition = rememberInfiniteTransition(label = "spinner")
     val turn by transition.animateFloat(
         initialValue = 0f, targetValue = SPOKES.toFloat(),
@@ -482,6 +598,26 @@ fun MeloSpinner(
 
 private const val SPOKES = 8
 
+/** Neo-Brutalism's activity indicator: a chunky ink ring with a quarter of it turning, square-ended. */
+@Composable
+private fun BrutalSpinner(modifier: Modifier, ink: Color) {
+    val transition = rememberInfiniteTransition(label = "brutalSpinner")
+    val turn by transition.animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+        label = "brutalSpinner",
+    )
+    Canvas(modifier.defaultMinSize(20.dp, 20.dp)) {
+        val stroke = size.minDimension * 0.16f
+        val arcSize = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
+        val topLeft = Offset(stroke / 2f, stroke / 2f)
+        drawArc(ink.copy(alpha = ink.alpha * 0.22f), 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
+        drawArc(ink, turn - 90f, 100f, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Butt))
+    }
+}
+
+private val BrutalProgressHeight = 10.dp
+
 /** A ring filling clockwise from the top, as iOS draws a download's progress. */
 @Composable
 fun MeloProgressRing(
@@ -491,7 +627,26 @@ fun MeloProgressRing(
     trackColor: Color = MaterialTheme.colorScheme.controlFill,
     strokeWidth: Dp = 2.dp,
 ) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        androidx.compose.material3.CircularProgressIndicator(progress = progress, modifier = modifier.defaultMinSize(18.dp, 18.dp),
+            color = color, strokeWidth = strokeWidth, trackColor = MaterialTheme.colorScheme.secondaryContainer)
+        return
+    }
+    val brutal = `in`.melo.ui.theme.isBrutalDesign()
+    val ink = MaterialTheme.colorScheme.outline
     Canvas(modifier.defaultMinSize(18.dp, 18.dp)) {
+        if (brutal) {
+            // Neo-Brutalism: a thick ring with an ink rim, the accent filling it clockwise.
+            val stroke = maxOf(strokeWidth.toPx(), size.minDimension * 0.22f)
+            val arcSize = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
+            val topLeft = Offset(stroke / 2f, stroke / 2f)
+            drawArc(trackColor, 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
+            drawArc(color, -90f, 360f * progress().coerceIn(0f, 1f), false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Butt))
+            val rim = 1.5.dp.toPx()
+            drawCircle(ink, size.minDimension / 2f - rim / 2f, center, style = Stroke(rim))
+            drawCircle(ink, size.minDimension / 2f - stroke + rim / 2f, center, style = Stroke(rim))
+            return@Canvas
+        }
         val stroke = strokeWidth.toPx()
         val inset = stroke / 2f
         val arcSize = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
@@ -502,7 +657,7 @@ fun MeloProgressRing(
 }
 
 /** Pull to refresh with iOS's spinner, fading in as the list is pulled and turning while it loads. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MeloPullToRefreshBox(
     isRefreshing: Boolean,
@@ -511,6 +666,25 @@ fun MeloPullToRefreshBox(
     indicatorTop: androidx.compose.ui.unit.Dp = 0.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        val state = rememberPullToRefreshState()
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            modifier = modifier,
+            state = state,
+            indicator = {
+                // Material Expressive's pull-to-refresh: the loading indicator in its container.
+                androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.LoadingIndicator(
+                    state = state,
+                    isRefreshing = isRefreshing,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = indicatorTop),
+                )
+            },
+            content = content,
+        )
+        return
+    }
     val state = rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = isRefreshing,
@@ -520,21 +694,80 @@ fun MeloPullToRefreshBox(
         indicator = {
             val shown = if (isRefreshing) 1f else state.distanceFraction.coerceIn(0f, 1f)
             if (shown > 0f) {
-                MeloSpinner(
-                    Modifier
+                MeloRefreshIndicator(
+                    refreshing = isRefreshing,
+                    pull = state.distanceFraction.coerceIn(0f, 1f),
+                    modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = indicatorTop + 12.dp)
+                        .padding(top = indicatorTop + 8.dp)
                         .graphicsLayer {
                             alpha = shown
-                            translationY = (if (isRefreshing) 1f else state.distanceFraction.coerceAtMost(1.4f)) * 48.dp.toPx()
-                        }
-                        .size(28.dp),
+                            val rise = if (isRefreshing) 1f else state.distanceFraction.coerceAtMost(1.4f)
+                            translationY = rise * 36.dp.toPx()
+                            scaleX = 0.7f + 0.3f * shown
+                            scaleY = scaleX
+                        },
                 )
             }
         },
         content = content,
     )
 }
+
+/**
+ * The pull-to-refresh mark: an accent arc in a soft round chip. It draws itself as the page is
+ * pulled, then keeps turning with a fading tail while it loads.
+ */
+@Composable
+private fun MeloRefreshIndicator(refreshing: Boolean, pull: Float, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "refresh")
+    val turn by transition.animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(1000, easing = androidx.compose.animation.core.LinearEasing),
+        ),
+        label = "refreshTurn",
+    )
+    val brutal = `in`.melo.ui.theme.isBrutalDesign()
+    // Neo-Brutalism: an outlined paper disc on a hard shadow, the arc in ink.
+    val accent = if (brutal) colors.outline else colors.primary
+    androidx.compose.foundation.layout.Box(
+        modifier
+            .size(40.dp)
+            .then(
+                if (brutal) Modifier.brutalSurface(CircleShape, colors.surfaceContainer, colors.outline, shadow = `in`.melo.ui.theme.BrutalTokens.ShadowSmall)
+                else Modifier
+                    .androidxShadow()
+                    .clip(CircleShape)
+                    .background(colors.surfaceVariant.copy(alpha = 0.92f))
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.foundation.Canvas(Modifier.size(22.dp)) {
+            val stroke = 2.5.dp.toPx()
+            val arcSize = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
+            val topLeft = Offset(stroke / 2f, stroke / 2f)
+            drawArc(accent.copy(alpha = 0.18f), 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
+            if (refreshing) {
+                rotate(turn) {
+                    drawArc(
+                        androidx.compose.ui.graphics.Brush.sweepGradient(
+                            0f to accent.copy(alpha = 0f), 0.75f to accent, 1f to accent,
+                            center = center,
+                        ),
+                        0f, 270f, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round),
+                    )
+                }
+            } else {
+                drawArc(accent, -90f, 300f * pull, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+            }
+        }
+    }
+}
+
+private fun Modifier.androidxShadow(): Modifier =
+    this.shadow(6.dp, CircleShape, clip = false)
 
 // ---------------------------------------------------------------------------------------------
 // Selection
@@ -570,6 +803,10 @@ fun MeloCheckbox(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = onCheckedChange, modifier = modifier, enabled = enabled)
+        return
+    }
     val colors = MaterialTheme.colorScheme
     Box(
         modifier
@@ -580,6 +817,24 @@ fun MeloCheckbox(
             ),
         contentAlignment = Alignment.Center,
     ) {
+        if (`in`.melo.ui.theme.isBrutalDesign()) {
+            // Neo-Brutalism: a small outlined square, filled yellow with an ink tick when checked.
+            val box = RoundedCornerShape(`in`.melo.ui.theme.BrutalTokens.CornerSmall)
+            Box(
+                Modifier
+                    .size(22.dp)
+                    .brutalSurface(
+                        shape = box,
+                        fill = if (checked) colors.primaryContainer else colors.surfaceContainer,
+                        borderColor = colors.outline,
+                        shadow = 0.dp,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (checked) Icon(MeloIcons.Check, null, Modifier.size(15.dp), tint = colors.onPrimaryContainer)
+            }
+            return@Box
+        }
         Box(
             Modifier
                 .size(22.dp)
@@ -608,6 +863,14 @@ fun MeloListItem(
     leadingContent: (@Composable () -> Unit)? = null,
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        androidx.compose.material3.ListItem(
+            headlineContent = headlineContent, modifier = modifier, supportingContent = supportingContent,
+            leadingContent = leadingContent, trailingContent = trailingContent,
+            colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = Color.Transparent),
+        )
+        return
+    }
     val colors = MaterialTheme.colorScheme
     Row(
         modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = MeloLayout.Space4, vertical = 10.dp),
@@ -636,6 +899,7 @@ fun MeloListItem(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 /**
  * iOS's navigation bar: the round glass back button, the title centred in semibold, and the
  * page's actions at the end, under the status bar.
@@ -648,6 +912,16 @@ fun MeloTopBar(
     actions: @Composable RowScope.() -> Unit = {},
     containerColor: Color = Color.Transparent,
 ) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        // Material 3's small top app bar: title at the start, the back arrow before it.
+        androidx.compose.material3.TopAppBar(
+            title = title, modifier = modifier, navigationIcon = navigationIcon, actions = actions,
+            colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                containerColor = if (containerColor == Color.Transparent) MaterialTheme.colorScheme.surface else containerColor,
+            ),
+        )
+        return
+    }
     val colors = MaterialTheme.colorScheme
     Box(
         modifier
@@ -688,7 +962,8 @@ fun MeloTopBar(
         modifier = modifier,
         navigationIcon = {
             if (onBack != null) MeloIconButton(
-                icon = MeloIcons.ArrowBack,
+                icon = if (`in`.melo.ui.theme.isMaterialDesign()) androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack
+                    else MeloIcons.ArrowBack,
                 contentDescription = backDescription ?: androidx.compose.ui.res.stringResource(`in`.melo.R.string.common_back),
                 onClick = onBack,
             )
@@ -702,20 +977,52 @@ fun MeloTopBar(
 // Snackbar
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * The ground of every passing notice (a snackbar, an undo bar, the queue's "removed" notice), so
+ * they all look alike: Material's inverse surface with its elevation under Google, the theme's
+ * glass card on a soft shadow under Melo and Apple, and Neo-Brutalism's outlined block on its hard
+ * shadow, with no soft one under it.
+ */
+@Composable
+fun Modifier.meloNoticeSurface(shape: Shape): Modifier = when {
+    `in`.melo.ui.theme.isMaterialDesign() -> shadow(6.dp, shape).background(MaterialTheme.colorScheme.inverseSurface, shape)
+    `in`.melo.ui.theme.isBrutalDesign() -> meloGlass(shape, carriesText = true)
+    else -> shadow(16.dp, shape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
+        .meloGlass(shape, carriesText = true)
+}
+
+/** The words on [meloNoticeSurface]. */
+@Composable
+fun meloNoticeInk(): Color {
+    val colors = MaterialTheme.colorScheme
+    return when {
+        `in`.melo.ui.theme.isMaterialDesign() -> colors.inverseOnSurface
+        `in`.melo.ui.theme.isBrutalDesign() -> colors.onSurface
+        colors.surface.luminance() < 0.5f -> Color.White
+        else -> Color.Black
+    }
+}
+
+/** A notice's action, such as Undo, on [meloNoticeSurface]. */
+@Composable
+fun meloNoticeAccent(): Color =
+    if (`in`.melo.ui.theme.isMaterialDesign()) MaterialTheme.colorScheme.inversePrimary else MaterialTheme.colorScheme.primary
+
 /** A message as iOS shows a passing notice: a rounded dark or light card with its action in accent. */
 @Composable
 fun MeloSnackbar(data: SnackbarData, modifier: Modifier = Modifier) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        androidx.compose.material3.Snackbar(data, modifier.padding(MeloLayout.Space3))
+        return
+    }
     val colors = MaterialTheme.colorScheme
-    val dark = colors.surface.luminance() < 0.5f
-    val card = if (dark) Color(0xFF2C2C2E) else Color.White
-    val ink = if (dark) Color.White else Color.Black
+    val ink = meloNoticeInk()
     val shape = RoundedCornerShape(MeloLayout.CornerGroup)
     Row(
         modifier
             .padding(horizontal = MeloLayout.PageGutter, vertical = MeloLayout.Space2)
             .fillMaxWidth()
-            .shadow(16.dp, shape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
-            .meloGlass(shape, carriesText = true)
+            .meloNoticeSurface(shape)
             .padding(start = MeloLayout.Space4, end = MeloLayout.Space2)
             .heightIn(min = 52.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -741,4 +1048,12 @@ fun MeloSnackbar(data: SnackbarData, modifier: Modifier = Modifier) {
             )
         }
     }
+}
+
+
+/** Material 3 Expressive's loading indicator, for waits of unknown length in the Material design. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun MaterialLoadingIndicator(modifier: Modifier = Modifier) {
+    androidx.compose.material3.LoadingIndicator(modifier)
 }

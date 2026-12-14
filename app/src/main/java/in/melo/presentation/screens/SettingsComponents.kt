@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.screens
 
+import `in`.melo.ui.theme.MeloMotion
 import `in`.melo.ui.glass.MeloAlertDialog
 import `in`.melo.ui.glass.MeloSlider
 import `in`.melo.ui.glass.MeloSwitch
@@ -24,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,6 +60,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -93,7 +100,7 @@ import `in`.melo.ui.theme.LocalMeloDarkTheme
 import `in`.melo.presentation.viewmodel.ColorSchemePair
 import `in`.melo.presentation.viewmodel.PlayerViewModel
 import `in`.melo.presentation.components.SmartImage
-import `in`.melo.presentation.components.ShimmerBox
+import `in`.melo.sharedui.components.ShimmerBox
 import `in`.melo.presentation.components.AutoScrollingTextOnDemand
 import `in`.melo.presentation.components.subcomps.AutoSizingTextToFill
 import `in`.melo.presentation.components.subcomps.TightWrapText
@@ -203,12 +210,21 @@ fun SettingsSection(
         val showFooter = footer != null && settingsShown()
         SettingsHeaded(
             header = {
-                if (title != null) Text(
+                // Material: the group's title in the primary colour, as Android's own settings set it.
+                if (title != null && `in`.melo.ui.theme.isMaterialDesign()) Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = MeloLayout.PageGutter, top = MeloLayout.Space4, bottom = MeloLayout.Space2)
+                        .semantics { heading() },
+                ) else if (title != null) Text(
                     text = title.uppercase(),
                     style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Medium,
+                    // Neo-Brutalism sets the group heading in bold ink.
+                    fontWeight = if (`in`.melo.ui.theme.isBrutalDesign()) FontWeight.Bold else FontWeight.Medium,
                     letterSpacing = 0.6.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (`in`.melo.ui.theme.isBrutalDesign()) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = MeloLayout.PageGutter, top = MeloLayout.Space2, bottom = MeloLayout.Space2),
                 )
             },
@@ -276,7 +292,8 @@ internal fun SettingsRow(
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = if (`in`.melo.ui.theme.isMaterialDesign()) MaterialTheme.typography.bodyMedium
+                        else MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = dim),
                 )
             }
@@ -288,6 +305,8 @@ internal fun SettingsRow(
 /** The grey chevron that ends a row which opens something. */
 @Composable
 fun SettingsChevron() {
+    // Material lists open their pages without a trailing chevron.
+    if (`in`.melo.ui.theme.isMaterialDesign()) return
     Icon(
         imageVector = MeloIcons.KeyboardArrowRight,
         contentDescription = null,
@@ -355,6 +374,11 @@ fun SwitchSettingItem(
 /** The switch a settings row ends with, a check or a cross in its thumb. */
 @Composable
 private fun SettingsSwitch(checked: Boolean, enabled: Boolean, onToggle: (Boolean) -> Unit) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        // Material 3's switch in the scheme's own colours.
+        MeloSwitch(checked = checked, onCheckedChange = onToggle, enabled = enabled)
+        return
+    }
     MeloSwitch(
         checked = checked,
         onCheckedChange = onToggle,
@@ -362,7 +386,7 @@ private fun SettingsSwitch(checked: Boolean, enabled: Boolean, onToggle: (Boolea
         thumbContent = {
             AnimatedContent(
                 targetState = checked,
-                transitionSpec = { fadeIn(tween(100)) togetherWith fadeOut(tween(100)) },
+                transitionSpec = { fadeIn(tween(MeloMotion.Fast)) togetherWith fadeOut(tween(MeloMotion.Fast)) },
                 label = "switch_thumb_icon"
             ) { isChecked ->
                 Icon(
@@ -425,10 +449,10 @@ fun ReorderSwitchSettingItem(
             modifier = Modifier.clickable(enabled = enabled && switchEnabled) { toggle(!checked) },
         ) {
             androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { move(-1) }, enabled = canMoveUp) {
+                `in`.melo.presentation.components.MeloRowIconButton(onClick = { move(-1) }, enabled = canMoveUp) {
                     Icon(MeloIcons.KeyboardArrowUp, moveUpDescription, Modifier.size(20.dp))
                 }
-                IconButton(onClick = { move(1) }, enabled = canMoveDown) {
+                `in`.melo.presentation.components.MeloRowIconButton(onClick = { move(1) }, enabled = canMoveDown) {
                     Icon(MeloIcons.KeyboardArrowDown, moveDownDescription, Modifier.size(20.dp))
                 }
                 SettingsSwitch(checked, enabled && switchEnabled) { toggle(it) }
@@ -500,6 +524,10 @@ fun SettingsOptionsSheet(
     note: String? = null,
     details: Map<String, String> = emptyMap(),
 ) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        MaterialOptionsSheet(title, options, selectedKey, onSelect, onDismiss, note, details)
+        return
+    }
     `in`.melo.presentation.components.MeloBottomSheet(
         onDismissRequest = onDismiss,
         contentColor = MaterialTheme.colorScheme.onSurface
@@ -550,6 +578,72 @@ fun SettingsOptionsSheet(
                     }
                 }
                 if (!note.isNullOrBlank()) SettingsFootnote(note, Modifier.padding(top = MeloLayout.Space1))
+            }
+        }
+    }
+}
+
+/**
+ * The Google theme's option picker: Material 3's single-choice list, a headline at the start,
+ * the note under it, and a radio button on each option, the whole row its target.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MaterialOptionsSheet(
+    title: String,
+    options: Map<String, String>,
+    selectedKey: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+    note: String?,
+    details: Map<String, String>,
+) {
+    `in`.melo.presentation.components.MeloBottomSheet(
+        onDismissRequest = onDismiss,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Column(Modifier.padding(bottom = MeloLayout.Space6)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier
+                    .padding(horizontal = 24.dp)
+                    .padding(top = MeloLayout.Space2, bottom = MeloLayout.Space2)
+                    .semantics { heading() },
+            )
+            if (!note.isNullOrBlank()) Text(
+                text = note,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = MeloLayout.Space3),
+            )
+            Column(
+                Modifier
+                    .heightIn(max = 440.dp)
+                    .verticalScroll(rememberScrollState())
+                    .selectableGroup(),
+            ) {
+                options.forEach { (key, optionLabel) ->
+                    val isSelected = key == selectedKey
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(key) })
+                            .padding(horizontal = 24.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // The row is the target and reads the state, so the button itself takes no clicks.
+                        if (`in`.melo.ui.theme.isBrutalDesign()) BrutalRadioMark(isSelected)
+                        else androidx.compose.material3.RadioButton(selected = isSelected, onClick = null)
+                        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                            Text(optionLabel, style = MaterialTheme.typography.bodyLarge)
+                            details[key]?.let {
+                                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -616,11 +710,13 @@ fun ActionSettingsItem(
     onPrimaryAction: () -> Unit,
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    /** Taps on the row itself, apart from its action buttons. */
+    onClick: (() -> Unit)? = null,
 ) {
     if (!settingsShown(title, subtitle, primaryActionLabel, secondaryActionLabel)) return
     val twoActions = secondaryActionLabel != null && onSecondaryAction != null
-    MeloCard(modifier = Modifier.fillMaxWidth()) {
+    MeloCard(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
         Column {
             SettingsRow(title = title, subtitle = subtitle, leadingIcon = icon) {
                 if (!twoActions) {
@@ -663,13 +759,10 @@ fun ActionSettingsItem(
 }
 
 
-/**
- * Red for actions that end something; the theme's error colour is neutral in Melo's palette.
- * A touch deeper on light backgrounds so it keeps its contrast there.
- */
+/** Red for actions that end something: the theme's own destructive colour. */
 val SettingsDestructiveRed: Color
     @Composable @androidx.compose.runtime.ReadOnlyComposable
-    get() = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) Color(0xFFFF3B30) else Color(0xFFFF453A)
+    get() = `in`.melo.ui.theme.meloDestructiveColor
 
 /** A centred red row for actions that end something, such as signing out, set apart at the end of a page. */
 @Composable
@@ -727,6 +820,32 @@ fun SettingsAccountRow(title: String, subtitle: String, picture: @Composable () 
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
             trailing()
+        }
+    }
+}
+
+/**
+ * Neo-Brutalism's radio mark: a paper circle outlined in ink, with a filled ink-rimmed dot in the
+ * accent when chosen. Drawn only; the row it sits in is the target and reads the state.
+ */
+@Composable
+private fun BrutalRadioMark(selected: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    androidx.compose.foundation.layout.Box(
+        Modifier
+            .padding(1.dp)
+            .size(22.dp)
+            .background(scheme.surfaceContainer, androidx.compose.foundation.shape.CircleShape)
+            .border(`in`.melo.ui.theme.BrutalTokens.Border, scheme.outline, androidx.compose.foundation.shape.CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) {
+            androidx.compose.foundation.layout.Box(
+                Modifier
+                    .size(10.dp)
+                    .background(scheme.primary, androidx.compose.foundation.shape.CircleShape)
+                    .border(1.5.dp, scheme.outline, androidx.compose.foundation.shape.CircleShape),
+            )
         }
     }
 }

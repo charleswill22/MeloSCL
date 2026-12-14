@@ -8,6 +8,8 @@
  */
 package `in`.melo.presentation.components
 
+import `in`.melo.sharedui.components.longPressMenuClickable
+import `in`.melo.sharedui.components.ShimmerBox
 import `in`.melo.presentation.icons.MeloIcons
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -106,15 +108,21 @@ fun PlaylistItem(
     selectionIndex: Int = -1,
     onLongPress: () -> Unit = {},
     onPlaylistSelectionToggle: () -> Unit = {},
+    /** A playlist that follows a device folder shows a folder mark. */
+    isFolder: Boolean = false,
+    /** Shown at the row's end, such as a drag handle. */
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     LibraryArtworkRow(playlist.name, playlist.description.ifBlank { formatSongCount(playlist.songCount) },
         playlist.coverImageUri, MeloLayout.ArtworkShape, false, isSelected,
         selectionIndex.takeIf { it >= 0 }?.plus(1),
         { if (isSelectionMode) onPlaylistSelectionToggle() else onClick() }, onLongPress,
         badge = {
-            if (playlist.id.startsWith("local:")) LocalBadge()
+            if (isFolder) Icon(MeloIcons.Folder, androidx.compose.ui.res.stringResource(`in`.melo.R.string.library_folder_badge),
+                Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            else if (playlist.id.startsWith("local:")) LocalBadge()
             else if (playlist.id.startsWith("ytm:playlist:")) SourceBadge(`in`.melo.data.MusicSource.YouTubeMusic)
-        })
+        }, trailing = trailing)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -123,13 +131,14 @@ private fun LibraryArtworkRow(
     title: String, subtitle: String, image: String?, shape: Shape,
     loading: Boolean, selected: Boolean, selectionIndex: Int?, onClick: () -> Unit, onLongPress: () -> Unit,
     badge: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val compact = LocalCompactLists.current
     val artSize = if (compact) 40.dp else 56.dp
     Row(
         Modifier.fillMaxWidth().clip(MeloLayout.CardShape)
             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-            .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongPress)
+            .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
             .semantics { this.selected = selected }.padding(horizontal = MeloLayout.Space4, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -149,6 +158,7 @@ private fun LibraryArtworkRow(
             }
         }
         if (selected) SelectionMark(selectionIndex)
+        trailing?.invoke()
     }
 }
 

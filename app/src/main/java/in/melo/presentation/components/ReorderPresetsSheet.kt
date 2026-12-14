@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.components
 
+import `in`.melo.ui.theme.MeloMotion
 import `in`.melo.ui.glass.MeloAlertDialog
 import `in`.melo.presentation.icons.MeloIcons
 import `in`.melo.presentation.icons.meloPainter
@@ -170,18 +171,18 @@ fun ReorderPresetsSheet(
         ) {
         AnimatedVisibility(
             visibleState = transitionState,
-            enter = slideInVertically(initialOffsetY = { it / 6 }) + fadeIn(animationSpec = tween(220)),
-            exit = slideOutVertically(targetOffsetY = { it / 6 }) + fadeOut(animationSpec = tween(200)),
+            enter = slideInVertically(initialOffsetY = { it / 6 }) + fadeIn(animationSpec = tween(MeloMotion.Standard)),
+            exit = slideOutVertically(targetOffsetY = { it / 6 }) + fadeOut(animationSpec = tween(MeloMotion.Standard)),
             label = "manage_presets_dialog"
         ) {
             Surface(
                 modifier = Modifier.fillMaxSize(),
-                color = MaterialTheme.colorScheme.surfaceContainerLow
+                color = sheetColor()
             ) {
                 Scaffold(
                     topBar = {
                         MeloTopBar(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            containerColor = sheetColor(),
                             title = {
                                 Text(
                                     text = stringResource(R.string.equalizer_manage_presets_title),
@@ -223,7 +224,23 @@ fun ReorderPresetsSheet(
                     },
                     contentWindowInsets = WindowInsets.systemBars,
                     floatingActionButton = {
-                        MediumExtendedFloatingActionButton(
+                        if (`in`.melo.ui.theme.isBrutalDesign()) {
+                            // Neo-Brutalism has no floating soft-shadow button: the done action is
+                            // its own accent block with the ink border and the hard shadow.
+                            MeloButton(
+                                text = stringResource(R.string.common_done),
+                                onClick = {
+                                    scope.launch {
+                                        val newPinnedNames = localItems.filter { it.isPinned }.map { it.preset.name }
+                                        onSave(newPinnedNames)
+                                        onDismiss()
+                                    }
+                                },
+                                modifier = Modifier.padding(end = 12.dp),
+                                icon = MeloIcons.Check,
+                                style = MeloButtonStyle.Primary,
+                            )
+                        } else MediumExtendedFloatingActionButton(
                             modifier = Modifier.padding(end = 12.dp),
                             onClick = {
                                 scope.launch {
@@ -245,7 +262,7 @@ fun ReorderPresetsSheet(
                             Text(text = stringResource(R.string.common_done))
                         }
                     },
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    containerColor = sheetColor()
                 ) { innerPadding ->
                     Box() {
                         Column(
@@ -277,7 +294,7 @@ fun ReorderPresetsSheet(
                                 items(localItems, key = { it.preset.name }) { item ->
                                     ReorderableItem(reorderableState, key = item.preset.name) { isDragging ->
                                         val elevation = if (isDragging) 8.dp else 0.dp
-                                        val itemShape = AbsoluteSmoothCornerShape(
+                                        val itemShape = (if (`in`.melo.ui.theme.MeloDesign.material) `in`.melo.ui.theme.materialCornerShape(20.dp) else `in`.melo.ui.theme.meloSquircle(
                                             cornerRadiusTR = 20.dp,
                                             smoothnessAsPercentTL = 60,
                                             cornerRadiusTL = 20.dp,
@@ -286,7 +303,7 @@ fun ReorderPresetsSheet(
                                             smoothnessAsPercentBL = 60,
                                             cornerRadiusBL = 20.dp,
                                             smoothnessAsPercentBR = 60
-                                        )
+                                        ))
 
                                         val bgColor by animateColorAsState(
                                             targetValue = when {
@@ -353,7 +370,7 @@ fun ReorderPresetsSheet(
                                                 )
 
                                                 // Visibility Toggle
-                                                IconButton(
+                                                `in`.melo.presentation.components.MeloRowIconButton(
                                                     onClick = { togglePin(item) },
                                                 ) {
                                                     Icon(

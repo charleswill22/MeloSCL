@@ -33,7 +33,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ripple
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -89,7 +88,6 @@ internal fun MiniPlayerContentInternal(
     isPlaying: Boolean,
     isBuffering: Boolean = false,
     isCastConnecting: Boolean,
-    isPreparingPlayback: Boolean,
     onPlayPause: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
@@ -101,10 +99,14 @@ internal fun MiniPlayerContentInternal(
     // plain glyphs on the neutral bar material (no tinted circles), as Apple Music's is.
     val hapticFeedback = LocalHapticFeedback.current
     val rhythm = `in`.melo.presentation.utils.rememberHaptics()
-    val controlsEnabled = !isCastConnecting && !isPreparingPlayback
-    val showBuffering = isBuffering || isPreparingPlayback
+    val controlsEnabled = !isCastConnecting
+    val showBuffering = isBuffering
     val colors = MaterialTheme.colorScheme
-    val ink = colors.label
+    // Neo-Brutalism's bar is always the yellow, so its words and glyphs are always the ink,
+    // in light and dark mode alike; the page's own ink (cream at night) would vanish on it.
+    val brutal = `in`.melo.ui.theme.isBrutalDesign()
+    val ink = if (brutal) `in`.melo.ui.theme.BrutalPalette.Ink else colors.label
+    val secondaryInk = if (brutal) BrutalMiniSecondaryInk else colors.secondaryLabel
     val barColor = miniPlayerColor()
 
     Row(
@@ -139,7 +141,7 @@ internal fun MiniPlayerContentInternal(
             key(song.id) {
                 SmartImage(
                     model = albumArtModel,
-                    contentDescription = "Cover of ${song.title}",
+                    contentDescription = androidx.compose.ui.res.stringResource(`in`.melo.R.string.mini_player_cd_cover, song.title),
                     shape = MiniArtShape,
                     targetSize = Size(150, 150),
                     modifier = Modifier
@@ -164,12 +166,11 @@ internal fun MiniPlayerContentInternal(
             verticalArrangement = Arrangement.Center
         ) {
             val titleStyle = MaterialTheme.typography.titleMedium.copy(color = ink)
-            val artistStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.secondaryLabel)
+            val artistStyle = MaterialTheme.typography.bodyMedium.copy(color = secondaryInk)
 
             AutoScrollingText(
                 text = when {
-                    isCastConnecting -> "Connecting to device…"
-                    isPreparingPlayback -> "Preparing playback…"
+                    isCastConnecting -> androidx.compose.ui.res.stringResource(`in`.melo.R.string.mini_player_connecting_device)
                     else -> song.title
                 },
                 style = titleStyle,
@@ -177,7 +178,7 @@ internal fun MiniPlayerContentInternal(
                 canScroll = canScroll
             )
             AutoScrollingText(
-                text = if (isPreparingPlayback) "Loading audio…" else song.displayArtist,
+                text = song.displayArtist,
                 style = artistStyle,
                 gradientEdgeColor = barColor,
                 canScroll = canScroll
@@ -194,8 +195,12 @@ internal fun MiniPlayerContentInternal(
             Icon(MeloIcons.SkipPrevious, stringResource(R.string.melo_previous), Modifier.size(MiniSkipIconSize), tint = ink)
         }
         Spacer(Modifier.width(MiniTransportGap))
+        val material = `in`.melo.ui.theme.isMaterialDesign()
+        // Material 3: play and pause sit in a tonal container, the one filled control on the bar.
+        val playInk = if (material) colors.onPrimaryContainer else ink
         MiniPlayerGlyph(
             enabled = controlsEnabled,
+            filled = material,
             onClick = {
                 rhythm.play(if (isPlaying) `in`.melo.presentation.utils.Haptic.Pause else `in`.melo.presentation.utils.Haptic.Resume)
                 onPlayPause()
@@ -203,7 +208,7 @@ internal fun MiniPlayerContentInternal(
         ) {
             BufferingGlyph(
                 buffering = showBuffering,
-                color = ink,
+                color = playInk,
                 ringSize = MiniGlyphSlot - 4.dp,
                 strokeWidth = 2.dp,
                 bufferingDescription = stringResource(R.string.melo_preparing),
@@ -211,8 +216,8 @@ internal fun MiniPlayerContentInternal(
                 Icon(
                     imageVector = if (isPlaying) MeloIcons.Pause else MeloIcons.PlayArrow,
                     contentDescription = if (showBuffering) null else stringResource(if (isPlaying) R.string.melo_pause else R.string.common_play),
-                    tint = ink,
-                    modifier = Modifier.size(MiniPlayIconSize)
+                    tint = playInk,
+                    modifier = Modifier.size(if (material) 28.dp else MiniPlayIconSize)
                 )
             }
         }
@@ -225,15 +230,17 @@ internal fun MiniPlayerContentInternal(
 
 /** A bare transport glyph with a full touch target and a soft round press highlight. */
 @Composable
-private fun MiniPlayerGlyph(enabled: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun MiniPlayerGlyph(enabled: Boolean, onClick: () -> Unit, filled: Boolean = false, content: @Composable () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
+    val shape = if (filled) androidx.compose.foundation.shape.RoundedCornerShape(`in`.melo.ui.theme.MaterialShapeScale.Large) else CircleShape
     Box(
         modifier = Modifier
             .size(MiniGlyphSlot)
-            .clip(CircleShape)
+            .clip(shape)
+            .then(if (filled) Modifier.background(MaterialTheme.colorScheme.primaryContainer) else Modifier)
             .clickable(
                 interactionSource = interaction,
-                indication = ripple(bounded = true),
+                indication = androidx.compose.foundation.LocalIndication.current,
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,
@@ -243,20 +250,26 @@ private fun MiniPlayerGlyph(enabled: Boolean, onClick: () -> Unit, content: @Com
     ) { content() }
 }
 
+/** The artist line on Neo-Brutalism's yellow bar: a dark olive that keeps 7:1 on the yellow. */
+internal val BrutalMiniSecondaryInk = Color(0xFF4A3F1C)
+
 /**
  * The mini player's fill: the bar material, but solid, because the card throws a shadow
  * and a see-through fill would show that shadow through itself.
  */
 @Composable
-fun miniPlayerColor(): Color = barMaterialColor().copy(alpha = 1f)
+fun miniPlayerColor(): Color =
+    if (`in`.melo.ui.theme.isBrutalDesign()) `in`.melo.ui.theme.BrutalPalette.Yellow
+    else barMaterialColor().copy(alpha = 1f)
 
 // Mini player metrics: 40dp art with 8dp corners, 12dp row padding, 40dp glyph
 // slots 8dp apart, a 32dp play glyph and 25dp skips.
 internal val MiniArtSize = 40.dp
-private val MiniArtShape = androidx.compose.foundation.shape.RoundedCornerShape(MeloLayout.CornerArtwork)
+private val MiniArtShape get() = androidx.compose.foundation.shape.RoundedCornerShape(MeloLayout.CornerArtwork)
 private val MiniArtGap = 10.dp
 internal val MiniRowPadding = 12.dp
-private val MiniGlyphSlot = 40.dp
+// Material 3 keeps each glyph a full 48dp target.
+private val MiniGlyphSlot get() = if (`in`.melo.ui.theme.MeloDesign.material) 48.dp else 40.dp
 private val MiniTransportGap = 8.dp
 private val MiniPlayIconSize = 32.dp
 private val MiniSkipIconSize = 25.dp

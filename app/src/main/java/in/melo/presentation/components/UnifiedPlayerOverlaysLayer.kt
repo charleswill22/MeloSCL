@@ -16,6 +16,9 @@ import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -29,12 +32,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
@@ -62,7 +67,6 @@ internal fun UnifiedPlayerQueueLayer(
     queueSheetOffset: Animatable<Float, AnimationVector1D>,
     queueSheetHeightPx: Float,
     onQueueSheetHeightPxChange: (Float) -> Unit,
-    configurationResetKey: Any,
     playerViewModel: PlayerViewModel,
     currentPlaybackQueue: ImmutableList<Song>,
     currentQueueSourceName: String,
@@ -74,7 +78,7 @@ internal fun UnifiedPlayerQueueLayer(
     onDismissQueue: () -> Unit,
     onSongInfoClick: (Song) -> Unit,
     onPlaySong: (Song, Int) -> Unit,
-    onRemoveSong: (String) -> Unit,
+    onRemoveSong: (String, Int) -> Unit,
     onReorder: (Int, Int) -> Unit,
     onToggleRepeat: () -> Unit,
     onToggleShuffle: () -> Unit,
@@ -91,26 +95,51 @@ internal fun UnifiedPlayerQueueLayer(
 ) {
     if (!shouldRenderLayer) return
 
-    LaunchedEffect(configurationResetKey) {
-        onQueueSheetHeightPxChange(0f)
+    val deckTopPx = QueueDeck.topPx
+    val coverModifier = if (deckTopPx > 0f) {
+        Modifier.fillMaxWidth().height(with(androidx.compose.ui.platform.LocalDensity.current) { deckTopPx.toDp() })
+    } else {
+        Modifier.fillMaxSize()
     }
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        if (queueScrimAlpha > 0f) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .zIndex(0f)
-                    .graphicsLayer { alpha = queueScrimAlpha }
-                    .background(MaterialTheme.colorScheme.scrim)
-            )
+    val queueSettings by playerViewModel.settings.collectAsStateWithLifecycle()
+    // How far the queue is in: 0 hidden, 1 open.
+    val queueShown: () -> Float = {
+        val height = queueSheetHeightPx
+        if (height <= 0f) 0f else (1f - queueSheetOffset.value / height).coerceIn(0f, 1f)
+    }
+    LaunchedEffect(queueSheetOffset, queueSheetHeightPx, showQueueSheet, isQueueCollapsing) {
+        androidx.compose.runtime.snapshotFlow { if (showQueueSheet || isQueueCollapsing) queueShown() else 0f }
+            .collect { QueueDeck.shown = it }
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { QueueDeck.shown = 0f } }
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+      val screenHeight = maxHeight
+      // The sheet fills this box, so the box gives its height without the queue being composed
+      // while hidden (at launch that was the longest frame before the first one shown).
+      Box(modifier = coverModifier.clipToBounds().onSizeChanged { size ->
+          val measuredHeight = size.height.toFloat()
+          if (queueSheetHeightPx != measuredHeight) onQueueSheetHeightPxChange(measuredHeight)
+      }) {
+        if (showQueueSheet || isQueueCollapsing) {
+            // The same backdrop the player draws, laid out at the player's full height so the
+            // two meet at the scrubber without a seam: the cover and its credits go, the deck stays.
+            val backdropModifier = Modifier
+                .fillMaxWidth()
+                .wrapContentHeight(Alignment.Top, unbounded = true)
+                .height(screenHeight)
+                .graphicsLayer { alpha = queueShown() }
+            val artwork = infrequentPlayerState.currentSong?.albumArtUriString
+            if (`in`.melo.ui.theme.isBrutalDesign()) {
+                // Neo-Brutalism's player is plain paper, so its queue is the same sheet of it.
+                Box(backdropModifier.background(albumColorScheme.primaryContainer))
+            } else if (queueSettings.playerBackdropStyle == `in`.melo.data.preferences.AppSettings.BACKDROP_MESH) {
+                `in`.melo.presentation.components.player.PlayerMeshBackdrop(artwork, backdropModifier)
+            } else {
+                `in`.melo.presentation.components.player.PlayerArtworkBackdrop(artwork, backdropModifier)
+            }
         }
 
-        val shouldRenderQueueSheet = remember(showQueueSheet, keepQueueSheetWarm, queueSheetHeightPx) {
-            showQueueSheet || keepQueueSheetWarm || queueSheetHeightPx == 0f
-        }
-
-        if (shouldRenderQueueSheet) {
+        if (showQueueSheet || keepQueueSheetWarm) {
             MaterialTheme(
                 colorScheme = albumColorScheme,
                 typography = MaterialTheme.typography,
@@ -120,18 +149,14 @@ internal fun UnifiedPlayerQueueLayer(
                     viewModel = playerViewModel,
                     modifier = Modifier
                         .fillMaxSize()
+                        // Hidden but kept warm: out of the way so it takes no touches meant for the player.
                         .offset {
-                            val offsetVal = queueSheetOffset.value.roundToInt()
-                            IntOffset(0, if (offsetVal < 0) 0 else offsetVal)
+                            IntOffset(0, if (showQueueSheet || isQueueCollapsing) 0 else queueHiddenOffsetPx.roundToInt().coerceAtLeast(0))
                         }
                         .graphicsLayer {
-                            alpha = if (showQueueSheet || isQueueCollapsing) 1f else 0f
-                        }
-                        .onGloballyPositioned { coordinates ->
-                            val measuredHeight = coordinates.size.height.toFloat()
-                            if (queueSheetHeightPx != measuredHeight) {
-                                onQueueSheetHeightPxChange(measuredHeight)
-                            }
+                            val shown = queueShown()
+                            alpha = if (showQueueSheet || isQueueCollapsing) shown else 0f
+                            translationY = (1f - shown) * 26.dp.toPx()
                         },
                     queue = currentPlaybackQueue,
                     currentQueueSourceName = currentQueueSourceName,
@@ -165,6 +190,7 @@ internal fun UnifiedPlayerQueueLayer(
                 )
             }
         }
+      }
     }
 }
 
@@ -181,6 +207,13 @@ internal fun UnifiedPlayerSongInfoLayer(
     onNavigateToArtist: (Song) -> Unit,
     onStartRadio: (Song) -> Unit,
 ) {
+    // The sheets opened from the song menu outlive the menu, which closes behind them.
+    var showAudioEffects by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val timerValue by playerViewModel.activeTimerValueDisplay.collectAsStateWithLifecycle()
+    val timerMinutes by playerViewModel.activeTimerDurationMinutes.collectAsStateWithLifecycle()
+    val endOfTrackTimer by playerViewModel.isEndOfTrackTimerActive.collectAsStateWithLifecycle()
+    val playCount by playerViewModel.playCount.collectAsStateWithLifecycle()
+    if (showAudioEffects) AudioPipelineDialog(onDismiss = { showAudioEffects = false })
     selectedSongForInfo?.let { staticSong ->
         val favorites by playerViewModel.model.favorites.collectAsStateWithLifecycle()
         val liveSong = staticSong.copy(isFavorite = staticSong.id in favorites)
@@ -223,6 +256,39 @@ internal fun UnifiedPlayerSongInfoLayer(
                 // Only over the playing track, where the clip it changes is on screen.
                 preferredCanvas = settings.preferredCanvas.takeIf { settings.animatedCanvas && playing.currentSong?.id == liveSong.id },
                 onPreferredCanvasChange = { choice -> settingsStore.update { it.copy(preferredCanvas = choice) } },
+                // The rest of the player's options, over the track that is playing.
+                sleepTimerPage = { close ->
+                    SleepTimerContent(
+                        onPlayCounter = playerViewModel::playCounted,
+                        activeTimerValueDisplay = timerValue,
+                        activeTimerDurationMinutes = timerMinutes,
+                        playCount = playCount,
+                        isEndOfTrackTimerActive = endOfTrackTimer,
+                        onDismiss = close,
+                        onCancelCountedPlay = playerViewModel::cancelCountedPlay,
+                        onSetPredefinedTimer = playerViewModel::setSleepTimer,
+                        onSetEndOfTrackTimer = playerViewModel::setEndOfTrackTimer,
+                        onCancelTimer = playerViewModel::cancelSleepTimer,
+                        showHeader = false,
+                    )
+                },
+                sleepTimerValue = timerValue,
+                onAudioEffects = { showAudioEffects = true },
+                lyricsOffsetPage = if (playing.currentSong?.id == liveSong.id) ({
+                    val offset by playerViewModel.lyricsSyncOffset.collectAsStateWithLifecycle()
+                    LyricsSyncControls(
+                        offsetMillis = offset,
+                        onOffsetChange = { value -> playerViewModel.setLyricsSyncOffset(liveSong.id, value) },
+                        backgroundColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        onAccentColor = MaterialTheme.colorScheme.onPrimary,
+                        onBackgroundColor = MaterialTheme.colorScheme.onSurface,
+                    )
+                }) else null,
+                onResetLyrics = if (playing.currentSong?.id == liveSong.id) ({ playerViewModel.resetLyricsForCurrentSong() }) else null,
+                automixEnabled = if (playing.currentSong?.id == liveSong.id) settings.automixEnabled else null,
+                onToggleAutomix = { settingsStore.update { it.copy(automixEnabled = !it.automixEnabled) } },
+                asMenu = playing.currentSong?.id == liveSong.id,
             )
         }
     }
@@ -242,7 +308,6 @@ internal fun UnifiedPlayerQueueAndSongInfoHost(
     queueSheetOffset: Animatable<Float, AnimationVector1D>,
     queueSheetHeightPx: Float,
     onQueueSheetHeightPxChange: (Float) -> Unit,
-    configurationResetKey: Any,
     currentQueueSourceName: String,
     infrequentPlayerState: StablePlayerState,
     playerViewModel: PlayerViewModel,
@@ -306,7 +371,7 @@ internal fun UnifiedPlayerQueueAndSongInfoHost(
                 }
             }
             val onRemoveQueueSong = remember(playerViewModel) {
-                { id: String -> playerViewModel.removeSongFromQueue(id) }
+                { id: String, index: Int -> playerViewModel.removeSongFromQueue(id, index) }
             }
             val onReorderQueue = remember(playerViewModel) {
                 { from: Int, to: Int -> playerViewModel.reorderQueueItem(from, to) }
@@ -347,7 +412,6 @@ internal fun UnifiedPlayerQueueAndSongInfoHost(
                 queueSheetOffset = queueSheetOffset,
                 queueSheetHeightPx = queueSheetHeightPx,
                 onQueueSheetHeightPxChange = onQueueSheetHeightPxChange,
-                configurationResetKey = configurationResetKey,
                 playerViewModel = playerViewModel,
                 currentPlaybackQueue = currentPlaybackQueue,
                 currentQueueSourceName = currentQueueSourceName,

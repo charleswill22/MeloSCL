@@ -56,6 +56,8 @@ data class DownloadedTrack(
     val track: Music, val isComplete: Boolean, val percent: Float,
     val bytes: Long = 0, val totalBytes: Long = 0, val failed: Boolean = false,
     val queued: Boolean = false, val paused: Boolean = false,
+    /** When the file finished downloading, in milliseconds; 0 until it has. */
+    val completedAtMs: Long = 0,
 )
 
 /** Persistent user requests share track files; a foreground service owns preparation and transfer. */
@@ -165,7 +167,9 @@ object DownloadCenter {
                     publish()
                     if (download.state == Download.STATE_COMPLETED) scope.launch(Dispatchers.IO) { AudioIndex.get(application).flush() }
                 }
-                override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) { publish(); scheduleSweep() }
+                override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) {
+                    decodedTracks.remove(download.request.id); publish(); scheduleSweep()
+                }
             })
             scope.launch { NetworkMonitor.online.collect { online ->
                 if (online) created.resumeDownloads() else created.pauseDownloads()
@@ -214,14 +218,32 @@ object DownloadCenter {
         catch (failure: Exception) { file.failWrite(stream); throw failure }
     }
 
+    /**
+     * Each download's track, decoded once. Publishing runs every second while anything
+     * downloads, over every download there is, so decoding each one's JSON afresh every
+     * time was thousands of throwaway objects a second for a large library.
+     */
+    private val decodedTracks = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, Music>>()
+
+    private fun trackOf(request: androidx.media3.exoplayer.offline.DownloadRequest): Music? {
+        val fingerprint = request.data.contentHashCode()
+        decodedTracks[request.id]?.let { (seen, track) -> if (seen == fingerprint) return track }
+        val track = decodePins(request.data.decodeToString()).firstOrNull() ?: return null
+        decodedTracks[request.id] = fingerprint to track
+        return track
+    }
+
     internal fun publish() {
         val current = manager ?: return
         val active = current.currentDownloads.associateBy { it.request.id }
         val found = linkedMapOf<String, DownloadedTrack>()
         val wanted = records.values.flatMap { it.tracks }.associateBy { it.id }
-        current.downloadIndex.getDownloads().use { cursor -> while (cursor.moveToNext()) {
+        // The index can change under the cursor while it is read (a removal, a finished
+        // download), and the cursor then fails on a row that is no longer there. The next
+        // publish, a second later, reads it whole; until then the last one stands.
+        try { current.downloadIndex.getDownloads().use { cursor -> while (cursor.moveToNext()) {
             val download = active[cursor.download.request.id] ?: cursor.download
-            val track = decodePins(download.request.data.decodeToString()).firstOrNull() ?: continue
+            val track = trackOf(download.request) ?: continue
             if (!migrateLegacy && track.id !in wanted) continue
             if (download.state == Download.STATE_REMOVING) continue
             val complete = download.state == Download.STATE_COMPLETED
@@ -230,8 +252,13 @@ object DownloadCenter {
                 if (expected > 0) (download.bytesDownloaded * 100f / expected).coerceAtMost(99.9f) else 0f)
             found[track.id] = DownloadedTrack(track, complete,
                 percent, download.bytesDownloaded, expected,
-                download.state == Download.STATE_FAILED, paused = !NetworkMonitor.online.value)
-        } }
+                download.state == Download.STATE_FAILED, paused = !NetworkMonitor.online.value,
+                completedAtMs = if (complete) download.updateTimeMs else 0)
+        } } } catch (unreadable: IllegalStateException) {
+            return
+        } catch (unreadable: android.database.SQLException) {
+            return
+        }
         wanted.forEach { (id, track) -> if (id !in found) found[id] = DownloadedTrack(
             track, false, 0f, failed = id in failed, queued = true, paused = !NetworkMonitor.online.value,
         ) }
@@ -334,7 +361,7 @@ object DownloadCenter {
                     }
                 }
             } else {
-                val addonFile = addonFileFor(context, track, quality == `in`.melo.data.AudioQuality.LOSSLESS && settings.directSourceStream)
+                val addonFile = addonFileFor(context, track, quality == `in`.melo.data.AudioQuality.LOSSLESS)
                 if (addonFile != null) {
                     DownloadRequest.Builder(track.id, android.net.Uri.parse(addonFile.stream.url))
                         .setCustomCacheKey(addonFileKey(addonFile.addonId, track.id))
@@ -411,6 +438,32 @@ object DownloadCenter {
         manager(context); records.clear(); preparation?.second?.cancel(); failed.clear(); failures.clear(); save(); manager?.removeAllDownloads(); publish()
     }
     fun sizeBytes(context: Context): Long = cache(context).cacheSpace
+
+    /** What a finished download's file is: its format as the file itself says, and its bitrate. */
+    data class FileInfo(val mimeType: String?, val bitrateBps: Int?)
+
+    fun fileInfo(context: Context, track: Music, bytes: Long): FileInfo {
+        val mime = runCatching {
+            val key = manager(context).downloadIndex.getDownload(track.id)?.request?.customCacheKey ?: track.id
+            val file = cache(context).getCachedSpans(key).firstOrNull { it.isCached && it.file != null }?.file
+            file?.inputStream()?.use { input -> ByteArray(12).also { input.read(it) } }?.let(::sniffMime)
+        }.getOrNull()
+        val bps = `in`.melo.data.fileBitrate(0, bytes, track.durationMs.toLong())
+        return FileInfo(mime, `in`.melo.data.plausibleBitrate(mime, bps))
+    }
+
+    private fun sniffMime(head: ByteArray): String? {
+        fun at(offset: Int, text: String) = text.indices.all { head[offset + it] == text[it].code.toByte() }
+        return when {
+            head[0] == 0x1A.toByte() && head[1] == 0x45.toByte() && head[2] == 0xDF.toByte() && head[3] == 0xA3.toByte() -> "audio/opus"
+            at(4, "ftyp") -> "audio/mp4a-latm"
+            at(0, "OggS") -> "audio/ogg"
+            at(0, "fLaC") -> "audio/flac"
+            at(0, "RIFF") -> "audio/wav"
+            at(0, "ID3") || (head[0] == 0xFF.toByte() && head[1].toInt() and 0xE0 == 0xE0) -> "audio/mpeg"
+            else -> null
+        }
+    }
     private const val SWEEP_DELAY_MS = 500L
 
     /** Where an add-on's file is kept: by add-on and track, apart from every YouTube Music file. */
@@ -435,10 +488,22 @@ class MeloDownloadService : Service() {
         super.onCreate()
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, getString(R.string.downloads_channel), NotificationManager.IMPORTANCE_LOW))
-        DownloadCenter.start(this)
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(NOTIFICATION, notification())
+        // First, before anything that reads the download index: the system allows only
+        // seconds between the start and this call.
+        try {
+            startForeground(NOTIFICATION, notification())
+        } catch (refused: IllegalStateException) {
+            // Android 12+ refuses a start from the background (ForegroundServiceStartNotAllowed
+            // is one of these), and Android 15 once the day's data-sync time is used up. The
+            // downloads wait for the next time Melo is opened, which starts this again.
+            DownloadCenter.manager(this).pauseDownloads()
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        lastStartId = startId
+        DownloadCenter.start(this)
         if (worker?.isActive != true) worker = scope.launch {
             val updates = launch { while (isActive) {
                 DownloadCenter.publish()
@@ -453,11 +518,16 @@ class MeloDownloadService : Service() {
                 updates.cancel()
                 withContext(NonCancellable + Dispatchers.IO) { AudioIndex.get(this@MeloDownloadService).flush() }
                 stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                // Not stopSelf(): a start that arrived meanwhile is owed its startForeground,
+                // and stopping under it is a crash. That start's own command picks the work up.
+                stopSelfResult(lastStartId)
             }
         }
-        return START_STICKY
+        // Not sticky: a restart by the system comes from the background, where a data-sync
+        // service may not start. Opening Melo resumes whatever is left.
+        return START_NOT_STICKY
     }
+    private var lastStartId = 0
     private fun notification(): Notification {
         val all = DownloadCenter.collections.value
         notificationItems.addAll(all.filterValues { !it.isComplete }.keys)

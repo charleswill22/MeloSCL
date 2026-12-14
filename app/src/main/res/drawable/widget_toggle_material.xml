@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The play button under the Google design: a filled tonal disc in the wallpaper's accent, with
+  the same oval ripple as widget_transport_button.
+-->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#33000000">
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="@color/widget_material_container" />
+        </shape>
+    </item>
+</ripple>

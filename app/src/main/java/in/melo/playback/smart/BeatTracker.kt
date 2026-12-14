@@ -75,14 +75,43 @@ class BeatTracker(
     @Volatile private var sessionThreads = 0
     private val lock = Any()
 
+    /** Sessions replaced or released while an inference still ran on them; closed once none does. */
+    private val retired = ArrayList<OrtSession>()
+    private var users = 0
+
+    /**
+     * Runs [block] on the session, which stays open until it returns. Closing a session under a
+     * running inference (the performance mode changed, or playback stopped) frees what the
+     * native side is still using, and that ends the process.
+     */
+    private fun <T> withSession(block: (OrtSession) -> T): T? {
+        val active = synchronized(lock) { session()?.also { users++ } } ?: return null
+        try {
+            return block(active)
+        } finally {
+            synchronized(lock) {
+                users--
+                closeRetired()
+            }
+        }
+    }
+
+    /** Called holding [lock]. */
+    private fun closeRetired() {
+        if (users > 0) return
+        retired.forEach { runCatching { it.close() } }
+        retired.clear()
+    }
+
     /** Parsing the graph is far too expensive to repeat per track, so one session is kept. */
     private fun session(): OrtSession? {
         val threads = inferenceThreads()
         session?.takeIf { sessionThreads == threads }?.let { return it }
         synchronized(lock) {
             session?.takeIf { sessionThreads == threads }?.let { return it }
-            runCatching { session?.close() }
+            session?.let(retired::add)
             session = null
+            closeRetired()
             return runCatching {
                 val path = File(modelPath()).absolutePath
                 // The Android runtime is built with only the operators this model needs (see
@@ -129,12 +158,10 @@ class BeatTracker(
         val melStarted = System.currentTimeMillis()
         val spectrogram = MelSpectrogram.compute(pcm) ?: return null
         val melMs = System.currentTimeMillis() - melStarted
-        val active = session() ?: return null
-
         val beatLogits = FloatArray(spectrogram.frames)
         val downbeatLogits = FloatArray(spectrogram.frames)
         val inferStarted = System.currentTimeMillis()
-        if (!infer(active, spectrogram, beatLogits, downbeatLogits)) return null
+        if (withSession { infer(it, spectrogram, beatLogits, downbeatLogits) } != true) return null
         AnalysisLog.warn("mel ${melMs}ms (${spectrogram.frames} frames) " +
                 "infer ${System.currentTimeMillis() - inferStarted}ms",
         )
@@ -222,9 +249,10 @@ class BeatTracker(
 
     fun release() {
         synchronized(lock) {
-            runCatching { session?.close() }
+            session?.let(retired::add)
             session = null
             sessionThreads = 0
+            closeRetired()
         }
     }
 

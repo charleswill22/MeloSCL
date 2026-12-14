@@ -150,6 +150,55 @@ class MultiServiceTest {
         val content = checkNotNull(SpotifyPublicPlaylist.parse("""<html><script id="__NEXT_DATA__" type="application/json">$data</script></html>"""))
         assertEquals("Mix", content.name)
         assertEquals(listOf("spotify:track:4uLU6hMCjMI75M1A2tKUQC", "spotify:local:A:B:Local:5"), content.tracks.map(Music::id))
+        assertNull(content.tracks.first().imageUrl)
+    }
+
+    @Test fun spotifyEmbedPagesKeepArtworkWhenThePageSuppliesIt() {
+        val cover = "https://image-cdn-ak.spotifycdn.com/image/ab67706f00000002abc"
+        val rowArt = "https://i.scdn.co/image/ab67616d0000b273def"
+        val entity = JSONObject().put("name", "Mix")
+            .put("coverArt", JSONObject().put("sources", org.json.JSONArray().put(JSONObject().put("url", cover))))
+            .put("trackList", org.json.JSONArray().put(JSONObject()
+                .put("uri", "spotify:track:4uLU6hMCjMI75M1A2tKUQC").put("title", "Song").put("subtitle", "Artist")
+                .put("image", rowArt).put("duration", 1000)))
+        val data = JSONObject().put("props", JSONObject().put("pageProps", JSONObject().put("state", JSONObject().put("data",
+            JSONObject().put("entity", entity)))))
+        val content = checkNotNull(SpotifyPublicPlaylist.parse("""<html><script id="__NEXT_DATA__" type="application/json">$data</script></html>"""))
+        assertEquals(cover, content.imageUrl)
+        assertEquals(rowArt, content.tracks.single().imageUrl)
+    }
+
+    @Test fun spotifyTrackEmbedUsesVisualIdentityWhenCoverArtIsAbsent() {
+        val small = "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273small"
+        val large = "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273large"
+        val entity = JSONObject().put("name", "Song").put("subtitle", "Artist").put("duration", 1000)
+            .put("uri", "spotify:track:4uLU6hMCjMI75M1A2tKUQC")
+            .put("visualIdentity", JSONObject().put("image", org.json.JSONArray()
+                .put(JSONObject().put("url", small).put("maxWidth", 64).put("maxHeight", 64))
+                .put(JSONObject().put("url", large).put("maxWidth", 640).put("maxHeight", 640))))
+        val data = JSONObject().put("props", JSONObject().put("pageProps", JSONObject().put("state", JSONObject().put("data",
+            JSONObject().put("entity", entity)))))
+        val content = checkNotNull(SpotifyPublicPlaylist.parse("""<html><script id="__NEXT_DATA__" type="application/json">$data</script></html>"""))
+        assertEquals(large, content.tracks.single().imageUrl)
+    }
+
+    @Test fun spotifyAlbumEmbedUsesVisualIdentityForTheCoverAndItsTracks() {
+        val large = "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273large"
+        val entity = JSONObject().put("name", "WASF").put("subtitle", "EMP1RE")
+            .put("uri", "spotify:album:3mHzoi8g9JpPMGNR9jhHY5")
+            .put("visualIdentity", JSONObject().put("image", org.json.JSONArray()
+                .put(JSONObject().put("url", large).put("maxWidth", 640).put("maxHeight", 640))))
+            .put("trackList", org.json.JSONArray().put(JSONObject()
+                .put("uri", "spotify:track:4uLU6hMCjMI75M1A2tKUQC").put("title", "REWIND").put("subtitle", "EMP1RE").put("duration", 207000)))
+        val data = JSONObject().put("props", JSONObject().put("pageProps", JSONObject().put("state", JSONObject().put("data",
+            JSONObject().put("entity", entity)))))
+        val html = """<html><script id="__NEXT_DATA__" type="application/json">$data</script></html>"""
+        val album = checkNotNull(SpotifyPublicPlaylist.parse(html, "album"))
+        assertEquals(large, album.imageUrl)
+        assertEquals("EMP1RE", album.subtitle)
+        assertEquals(large, album.tracks.single().imageUrl)
+        // A playlist's rows keep only their own art.
+        assertNull(checkNotNull(SpotifyPublicPlaylist.parse(html)).tracks.single().imageUrl)
     }
 
     // InnerTube parsing --------------------------------------------------------------------------
@@ -191,6 +240,24 @@ class MultiServiceTest {
         assertEquals("https://lh3.googleusercontent.com/abc=w544-h544-l90-rj", tracks[0].imageUrl)
         assertEquals(MusicSource.YouTubeMusic, tracks[0].source)
         assertEquals("NEXT", findContinuation(response, preferShelf = false))
+    }
+
+    @Test fun musicVideosAreMarkedAsVideos() {
+        val bullet = JSONObject().put("text", " • ")
+        fun typed(row: JSONObject, type: String) = row.apply {
+            getJSONObject("musicResponsiveListItemRenderer").getJSONArray("flexColumns").getJSONObject(0)
+                .getJSONObject("musicResponsiveListItemFlexColumnRenderer").getJSONObject("text").getJSONArray("runs").getJSONObject(0)
+                .getJSONObject("navigationEndpoint").getJSONObject("watchEndpoint")
+                .put("watchEndpointMusicSupportedConfigs", JSONObject().put("watchEndpointMusicConfig", JSONObject().put("musicVideoType", type)))
+        }
+        val response = JSONObject().put("contents", org.json.JSONArray()
+            .put(typed(row("song", "Song", run("Artist")), "MUSIC_VIDEO_TYPE_ATV"))
+            .put(typed(row("official", "Song", run("Artist")), "MUSIC_VIDEO_TYPE_OMV"))
+            .put(typed(row("upload", "Song (Live)", run("Fan")), "MUSIC_VIDEO_TYPE_UGC"))
+            .put(row("labelled", "Song", run("Video"), bullet, run("Artist")))
+            .put(row("plain", "Song", run("Song"), bullet, run("Artist"))))
+        val videos = parseTrackRows(response).associate { it.id.removePrefix(YTM_TRACK_PREFIX) to it.isVideo }
+        assertEquals(mapOf("song" to false, "official" to true, "upload" to true, "labelled" to true, "plain" to false), videos)
     }
 
     @Test fun playlistHeaderGivesTheTitle() {

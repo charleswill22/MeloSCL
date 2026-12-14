@@ -22,21 +22,38 @@ data class MatchQuery(val key: String, val title: String, val artists: String, v
  */
 object TrackMatcher {
     private var app: Context? = null
-    fun init(context: Context) { if (app == null) app = context.applicationContext }
-    private val preferences get() = app?.getSharedPreferences("youtube_matches", Context.MODE_PRIVATE)
+    fun init(context: Context) {
+        if (app != null) return
+        app = context.applicationContext
+        // Matches kept before another artist's song stopped being accepted may be such a song.
+        RETIRED_STORES.forEach { context.applicationContext.deleteSharedPreferences(it) }
+    }
+    private val preferences get() = app?.getSharedPreferences(STORE, Context.MODE_PRIVATE)
 
     fun known(key: String): String? = preferences?.getString(key, null)
 
     /** Blocking: searches the songs and the videos shelves, then keeps the best scored candidate. */
     fun resolve(query: MatchQuery): String? {
         known(query.key)?.let { return it }
-        val text = "${query.title.searchTitle()} ${primaryArtist(query.artists)}".trim()
+        val title = query.title.searchTitle()
+        val artist = primaryArtist(query.artists)
         var failure: Throwable? = null
-        val songs = runCatching { YouTubeMusic.searchSongs(text) }.onFailure { failure = it }.getOrDefault(emptyList())
-        val best = bestMatch(query, songs, emptyList())
-        val chosen = if (best != null && best.second >= CONFIDENT) best else {
-            val videos = runCatching { YouTubeMusic.searchVideos(text) }.onFailure { failure = failure ?: it }.getOrDefault(emptyList())
-            bestMatch(query, songs, videos)
+        fun songs(text: String) = runCatching { YouTubeMusic.searchSongs(text) }
+            .onFailure { failure = failure ?: it }.getOrDefault(emptyList())
+        fun videos(text: String) = runCatching { YouTubeMusic.searchVideos(text) }
+            .onFailure { failure = failure ?: it }.getOrDefault(emptyList())
+
+        val text = "$title $artist".trim()
+        val found = songs(text)
+        var chosen = bestMatch(query, found, emptyList()).takeIf { it != null && it.second >= CONFIDENT }
+        if (chosen == null) chosen = bestMatch(query, found, videos(text))
+        // An artist credit can be wrong — a featured name in front, a translated name, a remix
+        // credit — while the title still names the recording. Ask for it on its own before
+        // deciding the track is missing, so an imperfect credit does not skip a playable song.
+        if (chosen == null && artist.isNotBlank()) {
+            val titleHits = songs(title)
+            chosen = bestMatch(query, titleHits, emptyList()).takeIf { it != null && it.second >= CONFIDENT }
+                ?: bestMatch(query, titleHits, videos(title))
         }
         // A search that never got an answer is a connection problem, not proof the song is missing:
         // reported as "not found", the player would skip it for good instead of trying again.
@@ -55,12 +72,16 @@ object TrackMatcher {
             .filter { it.second >= ACCEPTED }
             .maxByOrNull { it.second }
 
-    /** 0..1: title (45 %), artist (35 %) and duration (20 %), minus versions the original is not. */
+    /**
+     * 0..1: title (45 %), artist (35 %) and duration (20 %), minus versions the original is not.
+     * A candidate by someone else entirely scores 0, however close its title and length.
+     */
     fun score(query: MatchQuery, candidate: Music): Double {
         val title = titleSimilarity(query.title, candidate.title)
         if (title < MIN_TITLE) return 0.0
         val artist = artistSimilarity(query.artists, candidate.subtitle, candidate.title)
         val duration = durationSimilarity(query.durationMs, candidate.durationMs)
+        if (artist < MIN_ARTIST && !confirmedWithoutArtist(query, candidate, duration)) return 0.0
         var total = 0.45 * title + 0.35 * artist + 0.20 * duration
         val wanted = normalize(query.title + " " + query.album)
         val found = normalize(candidate.title)
@@ -87,7 +108,7 @@ object TrackMatcher {
     }
 
     internal fun artistSimilarity(wanted: String, found: String, foundTitle: String): Double {
-        val names = wanted.split(",", "&", " feat.", " ft.", " x ").map { normalize(it) }.filter(String::isNotEmpty)
+        val names = `in`.melo.data.ArtistCredits.candidates(wanted).map { normalize(it) }.filter(String::isNotEmpty)
         if (names.isEmpty()) return 0.5
         val channel = normalize(found.replace(CHANNEL_NOISE, " "))
         val haystack = "$channel ${normalize(foundTitle)}"
@@ -98,6 +119,24 @@ object TrackMatcher {
             else -> tokenSimilarity(primary, channel) * 0.8
         }
     }
+
+    /**
+     * Whether a candidate whose artist shares nothing with the credit can still be the track:
+     * it is on the same album, or its artist is written in another script (a translated name
+     * cannot be compared letter by letter) and its length matches.
+     */
+    private fun confirmedWithoutArtist(query: MatchQuery, candidate: Music, duration: Double): Boolean {
+        if (query.album.isNotBlank() && normalize(query.album) == normalize(candidate.album)) return true
+        val credit = scriptsOf(query.artists)
+        val channel = scriptsOf(candidate.subtitle.replace(CHANNEL_NOISE, " "))
+        val translated = credit.isNotEmpty() && channel.isNotEmpty() && credit.intersect(channel).isEmpty()
+        return translated && query.durationMs > 0 && candidate.durationMs > 0 && duration >= TRANSLATED_DURATION
+    }
+
+    private fun scriptsOf(text: String): Set<Character.UnicodeScript> = text.codePoints()
+        .filter(Character::isLetter)
+        .mapToObj { Character.UnicodeScript.of(it) }
+        .collect(java.util.stream.Collectors.toSet())
 
     internal fun durationSimilarity(wanted: Int, found: Int): Double {
         if (wanted <= 0 || found <= 0) return 0.5
@@ -122,7 +161,7 @@ object TrackMatcher {
         .trim().ifEmpty { this }
 
     private fun String.searchTitle(): String = coreTitle()
-    private fun primaryArtist(artists: String): String = artists.split(",").firstOrNull()?.trim().orEmpty()
+    private fun primaryArtist(artists: String): String = `in`.melo.data.ArtistCredits.primary(artists)
 
     private fun String.containsWord(word: String): Boolean =
         word.isNotEmpty() && (" $this ").contains(" $word ")
@@ -154,9 +193,15 @@ object TrackMatcher {
     private val SEPARATORS = Regex("[^\\p{L}\\p{N}]+")
     private val DASH_SUFFIX = Regex("""\s+-\s+.*$""")
     private val FEATURING = Regex("""(?i)\s(feat|ft)\.?\s.*$""")
+    private const val STORE = "youtube_matches_v2"
+    private val RETIRED_STORES = listOf("youtube_matches")
     private const val ACCEPTED = 0.55
     private const val CONFIDENT = 0.8
     private const val MIN_TITLE = 0.45
+    /** Below this the artist shares no word with the credit: someone else's song. */
+    private const val MIN_ARTIST = 0.1
+    /** Within about five seconds, for an artist name that cannot be compared. */
+    private const val TRANSLATED_DURATION = 0.9
     private const val SONG_BONUS = 0.05
     private const val ALBUM_BONUS = 0.05
     private const val VERSION_PENALTY = 0.25

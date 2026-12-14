@@ -48,6 +48,31 @@ object MeloLayout {
     /** Gap between items in a shelf or grid. */
     val ItemGap = Space2
 
+    // Adaptive sizes live in sharedUi (`in.melo.sharedui.adaptive`); these name them here too.
+
+    /** The narrowest a page of a sideways track shelf gets before a wide window shows one more. */
+    val ShelfPageMinWidth = `in`.melo.sharedui.adaptive.ShelfPageMinWidth
+
+    /** The widest a run of reading text gets, such as lyrics. */
+    val ReadingMaxWidth = `in`.melo.sharedui.adaptive.ReadingMaxWidth
+
+    /** The widest a settings page's rows get. */
+    val SettingsPageMaxWidth = `in`.melo.sharedui.adaptive.SettingsPageMaxWidth
+
+    /** The widest a detail page's play row gets, gutters included. */
+    val PlayRowMaxWidth = `in`.melo.sharedui.adaptive.PlayRowMaxWidth
+
+    /** The most of the window's height a detail page's header picture or cover takes. */
+    const val ArtMaxScreenShare = `in`.melo.sharedui.adaptive.ArtMaxScreenShare
+
+    /** See `in.melo.sharedui.adaptive.columns`. */
+    fun columns(available: Dp, minCell: Dp, gap: Dp, atLeast: Int = 1, atMost: Int = Int.MAX_VALUE): Int =
+        `in`.melo.sharedui.adaptive.columns(available, minCell, gap, atLeast, atMost)
+
+    /** See `in.melo.sharedui.adaptive.shelfPageWidth`. */
+    fun shelfPageWidth(available: Dp, gap: Dp, peek: Dp): Dp =
+        `in`.melo.sharedui.adaptive.shelfPageWidth(available, gap, peek)
+
     /** Gap above a section header, between one shelf and the next. */
     val SectionGap = Space8
 
@@ -58,25 +83,66 @@ object MeloLayout {
     val LargeTitleTop = Space2
 
     // Corners. Artwork stays sharp-ish; the larger the surface, the rounder it gets.
-    val CornerTiny = 4.dp
-    val CornerSmall = 6.dp
-    val CornerArtwork = 8.dp
-    val CornerControl = 10.dp
-    val CornerCard = 12.dp
-    val CornerRow = 14.dp
-    val CornerTile = 16.dp
-    val CornerGroup = 18.dp
-    val CornerPanel = 20.dp
-    val CornerDock = 22.dp
-    val CornerPopup = 24.dp
-    val CornerMenu = 26.dp
-    val CornerSheet = 28.dp
+    // In the Material design each corner is the nearest step of Material's shape scale
+    // (see [MaterialShapeScale]), so every surface takes the theme's shapes.
+    val CornerTiny: Dp get() = pick(4.dp, MaterialShapeScale.ExtraSmall)
+    val CornerSmall: Dp get() = pick(6.dp, MaterialShapeScale.Small)
+    val CornerArtwork: Dp get() = pick(8.dp, MaterialShapeScale.Medium)
+    val CornerControl: Dp get() = pick(10.dp, MaterialShapeScale.Medium)
+    val CornerCard: Dp get() = pick(12.dp, MaterialShapeScale.Medium)
+    val CornerRow: Dp get() = pick(14.dp, MaterialShapeScale.Large)
+    val CornerTile: Dp get() = pick(16.dp, MaterialShapeScale.Large)
+    val CornerGroup: Dp get() = pick(18.dp, MaterialShapeScale.Large)
+    val CornerPanel: Dp get() = pick(20.dp, MaterialShapeScale.LargeIncreased)
+    val CornerDock: Dp get() = pick(22.dp, MaterialShapeScale.ExtraLarge)
+    val CornerPopup: Dp get() = pick(24.dp, MaterialShapeScale.ExtraLarge)
+    val CornerMenu: Dp get() = pick(26.dp, MaterialShapeScale.Large)
+    val CornerSheet: Dp get() = pick(28.dp, MaterialShapeScale.ExtraLarge)
 
-    val SmallArtworkShape = RoundedCornerShape(CornerSmall)
-    val ArtworkShape = RoundedCornerShape(CornerArtwork)
-    val CardShape = RoundedCornerShape(CornerCard)
-    val PanelShape = RoundedCornerShape(CornerPanel)
-    val SheetShape = RoundedCornerShape(topStart = CornerSheet, topEnd = CornerSheet)
+    private fun pick(melo: Dp, material: Dp): Dp = when {
+        MeloDesign.material -> material
+        MeloDesign.brutal -> BrutalTokens.snap(melo)
+        else -> melo
+    }
+
+    private class ShapeSet(
+        val smallArtwork: RoundedCornerShape, val artwork: RoundedCornerShape, val card: RoundedCornerShape,
+        val panel: RoundedCornerShape, val sheet: RoundedCornerShape,
+    )
+
+    private val meloShapes = ShapeSet(
+        smallArtwork = RoundedCornerShape(6.dp), artwork = RoundedCornerShape(8.dp),
+        card = RoundedCornerShape(12.dp), panel = RoundedCornerShape(20.dp),
+        sheet = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    )
+
+    private val materialShapes = ShapeSet(
+        smallArtwork = RoundedCornerShape(MaterialShapeScale.Small),
+        artwork = RoundedCornerShape(MaterialShapeScale.Medium),
+        card = RoundedCornerShape(MaterialShapeScale.Medium),
+        panel = RoundedCornerShape(MaterialShapeScale.LargeIncreased),
+        sheet = RoundedCornerShape(topStart = MaterialShapeScale.ExtraLarge, topEnd = MaterialShapeScale.ExtraLarge),
+    )
+
+    private val brutalShapes = ShapeSet(
+        smallArtwork = RoundedCornerShape(BrutalTokens.CornerSmall),
+        artwork = RoundedCornerShape(BrutalTokens.CornerSmall),
+        card = RoundedCornerShape(BrutalTokens.Corner),
+        panel = RoundedCornerShape(BrutalTokens.CornerLarge),
+        sheet = RoundedCornerShape(topStart = BrutalTokens.CornerLarge, topEnd = BrutalTokens.CornerLarge),
+    )
+
+    private val shapes: ShapeSet get() = when {
+        MeloDesign.material -> materialShapes
+        MeloDesign.brutal -> brutalShapes
+        else -> meloShapes
+    }
+
+    val SmallArtworkShape: RoundedCornerShape get() = shapes.smallArtwork
+    val ArtworkShape: RoundedCornerShape get() = shapes.artwork
+    val CardShape: RoundedCornerShape get() = shapes.card
+    val PanelShape: RoundedCornerShape get() = shapes.panel
+    val SheetShape: RoundedCornerShape get() = shapes.sheet
     val PillShape = RoundedCornerShape(percent = 50)
     val ArtistShape = CircleShape
 
@@ -114,7 +180,7 @@ object MeloLayout {
      * How wide the floating bars ever get. Clear of the widest phone, so on a phone it
      * does nothing; on a tablet the bars stop growing and centre instead of stretching.
      */
-    val FloatingBarMaxWidth = 440.dp
+    val FloatingBarMaxWidth = `in`.melo.sharedui.components.FLOATING_BAR_MAX_WIDTH
 
     /** Thickness of hairlines: dividers and the artwork outline. */
     val Hairline = 0.5.dp
@@ -131,4 +197,6 @@ object MeloLayout {
  */
 @Composable
 fun Modifier.artworkOutline(shape: Shape = MeloLayout.ArtworkShape, width: Dp = 1.dp): Modifier =
-    border(width, MaterialTheme.colorScheme.artworkOutline, shape)
+    // Neo-Brutalism frames every cover in the ink border.
+    if (isBrutalDesign()) border(BrutalTokens.Border, brutalInk(), shape)
+    else border(width, MaterialTheme.colorScheme.artworkOutline, shape)

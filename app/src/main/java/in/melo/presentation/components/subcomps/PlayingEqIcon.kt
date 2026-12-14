@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.components.subcomps
 
+import `in`.melo.ui.theme.MeloMotion
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Animatable
@@ -73,7 +74,7 @@ fun PlayingEqIcon(
     // Factor de actividad: 1 = barras, 0 = puntitos (morph suave)
     val activity by animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0f,
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = MeloMotion.Standard, easing = FastOutSlowInEasing),
         label = "activity"
     )
 

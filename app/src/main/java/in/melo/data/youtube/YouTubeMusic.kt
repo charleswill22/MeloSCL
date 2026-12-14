@@ -116,6 +116,17 @@ object YouTubeMusic {
         return YouTubePage(parseSearchTrackRows(response).distinctBy(Music::id), findContinuation(response, preferShelf = false))
     }
 
+    /** The Videos filter alone, with its continuation: every row is a music video or an upload. */
+    fun searchVideosPage(query: String): YouTubePage {
+        val videos = musicRequest("search", JSONObject().put("query", query).put("params", VIDEOS_FILTER))
+        return YouTubePage(parseSearchTrackRows(videos).map { it.copy(isVideo = true) }.distinctBy(Music::id), findContinuation(videos, preferShelf = false))
+    }
+
+    fun searchVideosMore(token: String): YouTubePage {
+        val response = musicRequest("search", JSONObject().put("continuation", token))
+        return YouTubePage(parseSearchTrackRows(response).map { it.copy(isVideo = true) }.distinctBy(Music::id), findContinuation(response, preferShelf = false))
+    }
+
     internal fun searchVideos(query: String): List<Music> =
         parseTrackRows(musicRequest("search", JSONObject().put("query", query).put("params", VIDEOS_FILTER)))
 
@@ -140,6 +151,25 @@ object YouTubeMusic {
             token = findContinuation(page, preferShelf = false)
         }
         return YouTubePlaylist(id, title, image, tracks.take(limit))
+    }
+
+    /**
+     * Every song of an artist's "See all" page, following its continuations. The artist page itself
+     * only shows the first few; a failed read leaves those as they are.
+     */
+    internal fun artistSongs(browseId: String, limit: Int = MAX_ARTIST_SONGS): List<Music> {
+        val first = musicRequest("browse", JSONObject().put("browseId", browseId))
+        val tracks = ArrayList(parseTrackRows(first))
+        val seen = HashSet<String>()
+        var token = findContinuation(first, preferShelf = true)
+        while (token != null && seen.add(token) && tracks.size < limit) {
+            val page = runCatching { musicRequest("browse", JSONObject().put("continuation", token)) }.getOrNull() ?: break
+            val rows = parseTrackRows(page)
+            if (rows.isEmpty()) break
+            tracks += rows
+            token = findContinuation(page, preferShelf = false)
+        }
+        return tracks.take(limit)
     }
 
     /** A YouTube Music mix or station queue, resolved lazily when its Home card is tapped. */
@@ -177,6 +207,10 @@ object YouTubeMusic {
         }
         throw YouTubeFailure("YouTube Music did not return tracks for this mix.")
     }
+
+    /** The chips YouTube Music shows above the radio of [videoId]. */
+    internal fun radioStyles(videoId: String): List<RadioStyle> =
+        parseRadioStyles(musicRequest("next", JSONObject().put("playlistId", "RDAMVM$videoId").put("videoId", videoId)))
 
     /** A catalogue request for the album, artist and track pages. */
     internal fun browseRequest(endpoint: String, body: JSONObject): JSONObject = musicRequest(endpoint, body)
@@ -298,6 +332,7 @@ object YouTubeMusic {
     private const val VIDEOS_FILTER = "EgWKAQIQAWoKEAoQAxAEEAkQBQ%3D%3D"
     internal const val BROWSER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     private const val MAX_PLAYLIST_TRACKS = 5000
+    private const val MAX_ARTIST_SONGS = 300
     private const val MAX_QUEUE_PAGES = 20
     private val JSON = "application/json".toMediaType()
 }
@@ -379,19 +414,35 @@ internal fun parseTrackRow(renderer: JSONObject): Music? {
     val thumbnails = renderer.optJSONObject("thumbnail")?.optJSONObject("musicThumbnailRenderer")
         ?.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
     val image = thumbnails?.optJSONObject(thumbnails.length() - 1)?.optString("url")?.takeIf(String::isNotBlank)
+    // YouTube names the kind of upload; without it, a row labelled "Video" is one.
+    val videoType = musicVideoTypeOf(renderer)
     return Music(
         id = YTM_TRACK_PREFIX + videoId, title = title, subtitle = artist, kind = MusicKind.Track,
         imageUrl = largestYouTubeImage(image, videoId), durationMs = duration?.let(::durationMs) ?: 0,
         album = if (albumIndex >= 0) texts[albumIndex] else "",
+        isVideo = if (videoType != null) videoType == VIDEO_TYPE_OFFICIAL || videoType == VIDEO_TYPE_UPLOAD
+            else texts.firstOrNull() == "Video",
     )
 }
+
+private fun musicVideoTypeOf(renderer: JSONObject): String? {
+    var type: String? = null
+    walkJson(renderer) { node ->
+        if (type == null) node.optJSONObject("watchEndpointMusicConfig")?.optString("musicVideoType")?.takeIf(String::isNotBlank)?.let { type = it }
+    }
+    return type
+}
+
+private const val VIDEO_TYPE_OFFICIAL = "MUSIC_VIDEO_TYPE_OMV"
+private const val VIDEO_TYPE_UPLOAD = "MUSIC_VIDEO_TYPE_UGC"
 
 private fun pageType(run: JSONObject): String? = run.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")
     ?.optJSONObject("browseEndpointContextSupportedConfigs")?.optJSONObject("browseEndpointContextMusicConfig")
     ?.optString("pageType")
 
 /** "233M plays", "15M views": a row's audience, never its artist. */
-private val COUNT_TEXT = Regex("^[\\d.,]+[KMB]? (?:plays|views)$")
+/** A play, view or like count ("1.2M views", "229K likes"), never a name. */
+private val COUNT_TEXT = Regex("^[\\d.,]+[KMB]?\\s+(?:plays|views|likes?)$", RegexOption.IGNORE_CASE)
 
 internal fun durationMs(text: String): Int = text.split(':').fold(0) { total, part -> total * 60 + (part.toIntOrNull() ?: 0) } * 1000
 

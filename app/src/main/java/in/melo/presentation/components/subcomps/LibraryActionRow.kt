@@ -40,6 +40,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,7 +75,7 @@ import `in`.melo.ui.theme.MeloLayout
 import `in`.melo.presentation.components.MeloTonalIconButton
 import `in`.melo.presentation.components.MeloFilledButton
 
-val defaultShape = MeloLayout.PanelShape // Fallback shape
+val defaultShape get() = MeloLayout.PanelShape // Fallback shape
 val genHeight = 42.dp
 
 @Composable
@@ -92,8 +95,16 @@ fun LibraryActionRow(
     isFoldersTab: Boolean = false,
     modifier: Modifier = Modifier,
     isShuffleEnabled: Boolean = false,
+    /** A dot on the sort button: a filter is narrowing what shows. */
+    sortBadge: Boolean = false,
+    /** The "more" button's menu, drawn beside it; null leaves the button out. */
+    onMoreClick: () -> Unit = {},
+    moreMenu: (@Composable () -> Unit)? = null,
 ) {
     val shouldShowImport = isPlaylistTab && showImportButton
+    // Under Google the Playlists tab's floating action button makes a new playlist, so the row
+    // leaves out its own New button rather than offering the same action twice.
+    val hideNewButton = isPlaylistTab && `in`.melo.ui.theme.isMaterialDesign()
 
     Row(
         modifier = modifier
@@ -137,7 +148,7 @@ fun LibraryActionRow(
                     val buttonContentColor = MaterialTheme.colorScheme.onPrimary
                     
                     val dent = rememberPressDent()
-                    MeloFilledButton(
+                    if (!hideNewButton) MeloFilledButton(
                         onClick = onMainActionClick,
                         interactionSource = dent.interactions,
                         shape = RoundedCornerShape(
@@ -202,13 +213,13 @@ fun LibraryActionRow(
                         )
                     ) {
                         Row(modifier = Modifier.height(genHeight), verticalAlignment = Alignment.CenterVertically) {
-                            Spacer(modifier = Modifier.width(8.dp))
+                            if (!hideNewButton) Spacer(modifier = Modifier.width(8.dp))
 
                             MeloFilledButton(
                                 onClick = onImportM3uClick,
                                 shape = RoundedCornerShape(
-                                    topStart = importButtonStartCorner,
-                                    bottomStart = importButtonStartCorner,
+                                    topStart = if (hideNewButton) outerCorner else importButtonStartCorner,
+                                    bottomStart = if (hideNewButton) outerCorner else importButtonStartCorner,
                                     topEnd = 26.dp,
                                     bottomEnd = 26.dp
                                 ),
@@ -337,10 +348,30 @@ fun LibraryActionRow(
                     ),
                     modifier = Modifier.size(genHeight)
                 ) {
-                    Icon(
-                        imageVector = MeloIcons.Sort,
-                        contentDescription = stringResource(R.string.library_cd_sort_options),
-                    )
+                    Box {
+                        Icon(
+                            imageVector = MeloIcons.Sort,
+                            contentDescription = stringResource(R.string.library_cd_sort_options),
+                        )
+                        if (sortBadge) Box(
+                            Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-2).dp).size(8.dp)
+                                .background(MaterialTheme.colorScheme.primary, CircleShape),
+                        )
+                    }
+                }
+                if (moreMenu != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Box {
+                        MeloTonalIconButton(
+                            onClick = onMoreClick,
+                            colors = `in`.melo.presentation.components.meloTonalIconColors(),
+                            shape = CircleShape,
+                            modifier = Modifier.size(genHeight),
+                        ) {
+                            Icon(MeloIcons.MoreHoriz, contentDescription = stringResource(R.string.library_more))
+                        }
+                        moreMenu()
+                    }
                 }
             }
         }

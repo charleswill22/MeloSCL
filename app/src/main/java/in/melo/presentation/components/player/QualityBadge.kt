@@ -25,11 +25,16 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import `in`.melo.ui.theme.brutalSurfaceFlat
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -192,16 +197,31 @@ private fun BadgeLabel(
             label = "upgradingPulseAlpha",
         )
     } else null
+    // Neo-Brutalism shows the quality as a small outlined sticker on the paper, in full ink, so it
+    // reads as a tag rather than faint text.
+    val brutal = `in`.melo.ui.theme.isBrutalDesign()
+    val scheme = MaterialTheme.colorScheme
+    val labelInk = if (brutal) scheme.onSurface else ink
+    val quiet = if (brutal) 1f else 0.45f
     Row(
         // Read in the layer, so a frame of the pulse is a redraw of this label alone.
-        modifier = modifier.graphicsLayer {
-            alpha = pulse?.value ?: 1f
-            compositingStrategy = CompositingStrategy.ModulateAlpha
-        },
+        modifier = modifier
+            .graphicsLayer {
+                alpha = pulse?.value ?: 1f
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+            }
+            .then(
+                if (brutal) {
+                    Modifier
+                        .brutalSurfaceFlat(RoundedCornerShape(50), scheme.surfaceContainer, scheme.outline)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                } else Modifier,
+            ),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val tint = ink.copy(alpha = if (shine) 0.7f else 0.45f)
+        val ink = labelInk
+        val tint = ink.copy(alpha = if (brutal) 1f else if (shine) 0.7f else 0.45f)
         if (wave) {
             Icon(MeloIcons.GraphicEq, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
         } else {
@@ -209,9 +229,9 @@ private fun BadgeLabel(
         }
         Spacer(Modifier.width(4.dp))
         if (shine) {
-            ShineText(text, ink)
+            if (brutal) ShineText(text, ink, baseAlpha = 0.9f) else ShineText(text, ink)
         } else {
-            Text(text = text, style = badgeStyle(), color = ink.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(text = text, style = badgeStyle(), color = ink.copy(alpha = quiet), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -264,24 +284,49 @@ internal fun ShineText(
 }
 
 /**
+ * One line of [MaterialTheme.typography.labelSmall] plus the caption's vertical padding: kept
+ * under the transport even while the next track's format has not landed, so a skip does not
+ * shrink the player deck and shove the controls down then back up.
+ */
+private val AudioStatsCaptionMinHeight = 24.dp
+
+/**
  * The full stream line under the transport, "FLAC · 44.1 kHz · 943 kbps", small and quiet;
  * tapping it opens the audio pipeline, as the badge does.
+ *
+ * When [reserveSpace] is true the slot keeps its height while [format] is briefly blank between
+ * tracks; when file info is off the caller passes false and nothing is measured.
  */
 @Composable
-internal fun AudioStatsCaption(format: String?, ink: Color, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
-    if (format.isNullOrBlank()) return
-    val tap = if (onClick == null) Modifier else Modifier.clickable(
+internal fun AudioStatsCaption(
+    format: String?,
+    ink: Color,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    reserveSpace: Boolean = !format.isNullOrBlank(),
+) {
+    if (!reserveSpace && format.isNullOrBlank()) return
+    val tap = if (onClick == null || format.isNullOrBlank()) Modifier else Modifier.clickable(
         interactionSource = remember { MutableInteractionSource() },
         indication = null,
         onClick = onClick,
     )
-    Text(
-        text = format,
-        style = MaterialTheme.typography.labelSmall,
-        color = ink.copy(alpha = 0.45f),
-        textAlign = TextAlign.Center,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier.then(tap).padding(vertical = 4.dp),
-    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = AudioStatsCaptionMinHeight),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!format.isNullOrBlank()) {
+            Text(
+                text = format,
+                style = MaterialTheme.typography.labelSmall,
+                color = ink.copy(alpha = 0.45f),
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = tap.padding(vertical = 4.dp),
+            )
+        }
+    }
 }

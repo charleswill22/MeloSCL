@@ -41,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import `in`.melo.presentation.components.meloPanel
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -209,7 +210,11 @@ internal fun AudioCacheScreen(model: MeloModel, navController: NavHostController
 
 @Composable
 private fun UsageCard(used: Long, limit: Long, free: Long, entries: List<CachedAudio>) {
-    Surface(color = `in`.melo.presentation.components.pageCardColor(MaterialTheme.colorScheme.surfaceContainer), shape = MeloLayout.PanelShape, modifier = Modifier.fillMaxWidth()) {
+    `in`.melo.presentation.components.MeloCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MeloLayout.PanelShape,
+        color = `in`.melo.presentation.components.pageCardColor(MaterialTheme.colorScheme.surfaceContainer),
+    ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 stringResource(R.string.audio_cache_usage, formatSize(used), formatSize(limit)),
@@ -231,9 +236,12 @@ private fun UsageCard(used: Long, limit: Long, free: Long, entries: List<CachedA
 
 @Composable
 private fun CachedTrackRow(entry: CachedAudio, selected: Boolean, onToggle: () -> Unit) {
+    // The theme's card, as the usage card above it.
     Surface(
-        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else `in`.melo.presentation.components.pageCardColor(MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier.fillMaxWidth().clip(MeloLayout.CardShape).clickable(onClick = onToggle),
+        color = androidx.compose.ui.graphics.Color.Transparent,
+        modifier = Modifier.fillMaxWidth()
+            .meloPanel(MeloLayout.CardShape, if (selected) MaterialTheme.colorScheme.secondaryContainer else `in`.melo.presentation.components.pageCardColor(MaterialTheme.colorScheme.surfaceContainer))
+            .clip(MeloLayout.CardShape).clickable(onClick = onToggle),
     ) {
         Row(Modifier.padding(MeloLayout.Space3), verticalAlignment = Alignment.CenterVertically) {
             Box(

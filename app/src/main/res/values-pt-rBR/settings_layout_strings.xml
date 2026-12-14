@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The settings pages grouped: account and integrations, player, layout, downloads, miscellaneous. -->
+<resources>
+    <string name="settings_account_integrations_title">Conta e integrações</string>
+    <string name="settings_category_player_subtitle">Tela de reprodução, gestos e letras</string>
+    <string name="settings_category_downloads_subtitle">Músicas baixadas e qualidade de download</string>
+    <string name="settings_category_layout_title">Layout</string>
+    <string name="settings_category_layout_subtitle">Barra de navegação, Speed Dial, Início e páginas de álbum</string>
+    <string name="settings_category_misc_title">Diversos</string>
+    <string name="settings_category_misc_subtitle">Vibração, deslizar faixas e busca</string>
+    <string name="settings_section_speed_dial">Speed Dial</string>
+    <string name="settings_section_gestures">Gestos</string>
+</resources>

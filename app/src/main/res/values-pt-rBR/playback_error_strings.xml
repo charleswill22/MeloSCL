@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shown when a track fails to play. -->
+    <string name="playback_error_connection">A conexão de áudio foi interrompida. Verifique a rede e tente de novo.</string>
+    <string name="playback_error_stream">Não foi possível fornecer o stream de áudio. Tente de novo em instantes.</string>
+    <string name="playback_error_authorization">Não foi possível obter a autorização de reprodução. Tente de novo.</string>
+    <string name="playback_error_not_allowed">O Spotify não permite tocar esta faixa nesta sessão.</string>
+    <string name="playback_error_decoding">O áudio recebido não pode ser decodificado. Tente de novo ou escolha outra faixa.</string>
+    <string name="playback_error_output">Não foi possível iniciar a saída de áudio. Verifique o dispositivo de áudio e tente de novo.</string>
+    <string name="playback_error_generic">Esta faixa não pode ser tocada. Tente de novo ou escolha outra faixa.</string>
+    <string name="playback_error_start">Não foi possível iniciar o player.</string>
+    <string name="playback_error_offline">Esta faixa não está disponível offline.</string>
+    <string name="favorites_cannot_change">Este item não pode ser alterado nos seus favoritos.</string>
+</resources>

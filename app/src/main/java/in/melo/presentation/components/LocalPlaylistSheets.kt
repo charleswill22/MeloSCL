@@ -120,9 +120,18 @@ fun AddToLocalPlaylistSheet(
     ui: PlayerViewModel,
     liked: Boolean? = null,
     onToggleLiked: () -> Unit = {},
+    /** Several tracks picked together; [item] then only names them. */
+    tracks: List<Music>? = null,
     onDismiss: () -> Unit,
 ) {
-    val playlists by ui.model.localPlaylists.collectAsStateWithLifecycle()
+    val allLocal by ui.model.localPlaylists.collectAsStateWithLifecycle()
+    val libraryPrefs by ui.model.libraryPrefs.prefs.collectAsStateWithLifecycle()
+    // In the order the Library shows them, so a playlist is where the user put it.
+    val playlists = remember(allLocal, libraryPrefs.playlistOrder) {
+        val position = libraryPrefs.playlistOrder.withIndex().associate { (index, id) -> id to index }
+        allLocal.sortedBy { position[it.id] ?: -1 }
+    }
+    suspend fun picked(): List<Music> = tracks ?: ui.model.tracksOf(item)
     val library by ui.model.library.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val addedMessage = stringResource(R.string.playlist_added)
@@ -132,17 +141,18 @@ fun AddToLocalPlaylistSheet(
     LaunchedEffect(Unit) { username = runCatching { SpotifyAccount.require(context).username() }.getOrNull() }
     // A Spotify playlist takes Spotify tracks and local files; multi-service playlists take everything.
     // Local files are added as Spotify's own local file references.
-    val spotifyItem = item.kind != `in`.melo.data.MusicKind.Track || item.source != `in`.melo.data.MusicSource.YouTubeMusic
+    val spotifyItem = tracks?.all { it.source == `in`.melo.data.MusicSource.Spotify || it.source == `in`.melo.data.MusicSource.Local }
+        ?: (item.kind != `in`.melo.data.MusicKind.Track || item.source != `in`.melo.data.MusicSource.YouTubeMusic)
     val accountPlaylists = library.content?.playlists.orEmpty().filter { spotifyItem && username != null && it.ownerUsername == username }
     // A YouTube Music playlist of the Google account takes YouTube Music tracks and playlists.
     val youTubeEditable by ui.model.youTubeEditable.collectAsStateWithLifecycle()
     val youTubeAll by ui.model.youTubePlaylists.collectAsStateWithLifecycle()
-    val youTubeItem = item.id.startsWith("ytm:")
+    val youTubeItem = tracks?.all { it.id.startsWith("ytm:") } ?: item.id.startsWith("ytm:")
     val youTubePlaylists = if (!youTubeItem) emptyList() else youTubeAll.filter { it.id != item.id && (it.id in youTubeEditable || ui.model.youTubePlaylistOwned(it)) }
     var creating by remember { mutableStateOf(false) }
     `in`.melo.presentation.components.MeloBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         // A long list stops short of the status bar, so the title never sits under the clock.
-        val maxHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.88f).dp
+        val maxHeight = `in`.melo.sharedui.adaptive.currentWindowLayout.height * 0.88f
         Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).padding(horizontal = 16.dp).navigationBarsPadding()) {
             Text(
                 stringResource(R.string.playlist_add_to),
@@ -182,7 +192,7 @@ fun AddToLocalPlaylistSheet(
                         adding = true
                         scope.launch {
                             try {
-                                ui.model.spotifyPlaylists.add(playlist.id, ui.model.tracksOf(item))
+                                ui.model.spotifyPlaylists.add(playlist.id, picked())
                                 ui.model.spotifyPlaylistChanged(playlist)
                                 ui.model.showMessage(addedMessage); onDismiss()
                             } catch (cancelled: CancellationException) { throw cancelled }
@@ -201,7 +211,7 @@ fun AddToLocalPlaylistSheet(
                         adding = true
                         scope.launch {
                             try {
-                                ui.model.addYouTubePlaylistTracks(playlist, ui.model.tracksOf(item))
+                                ui.model.addYouTubePlaylistTracks(playlist, picked())
                                 ui.model.showMessage(addedMessage); onDismiss()
                             } catch (cancelled: CancellationException) { throw cancelled }
                             catch (failure: Exception) { ui.model.showMessage(failure.message.orEmpty()) }
@@ -215,11 +225,27 @@ fun AddToLocalPlaylistSheet(
                     }
                 }
                 items(playlists, key = { it.id }) { playlist ->
+                    val itemIds = remember(item, tracks) {
+                        tracks?.map(Music::id) ?: if (item.kind == `in`.melo.data.MusicKind.Track) listOf(item.id) else item.tracks
+                    }
+                    val alreadyAdded = itemIds.isNotEmpty() && itemIds.all { id -> playlist.tracks.any { it.id == id } }
+                    val alreadyContains = stringResource(R.string.playlist_already_contains, playlist.name)
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .clip(MeloLayout.PanelShape)
-                            .clickable { ui.addToLocalPlaylist(playlist.id, item); onDismiss() }
+                            .clickable {
+                                if (alreadyAdded) {
+                                    ui.sendToast(alreadyContains)
+                                } else {
+                                    if (tracks != null) {
+                                        // Only what the playlist does not hold yet, so nothing is doubled.
+                                        val have = playlist.tracks.mapTo(HashSet(), Music::id)
+                                        ui.addTracksToLocalPlaylist(playlist.id, tracks.filterNot { it.id in have })
+                                    } else ui.addToLocalPlaylist(playlist.id, item)
+                                    onDismiss()
+                                }
+                            }
                             .padding(MeloLayout.Space3),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -232,12 +258,25 @@ fun AddToLocalPlaylistSheet(
                             playlist.name, Modifier.weight(1f).padding(horizontal = 12.dp),
                             style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
-                        LocalBadge()
+                        if (alreadyAdded) {
+                            Icon(
+                                MeloIcons.CheckCircle, contentDescription = null,
+                                modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                stringResource(R.string.playlist_added_label),
+                                modifier = Modifier.padding(start = 6.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        } else {
+                            LocalBadge()
+                        }
                     }
                 }
             }
             androidx.compose.foundation.layout.Spacer(Modifier.size(16.dp))
         }
     }
-    if (creating) SpotifyPlaylistEditor(ui.model, initialItem = item, onDismiss = { creating = false; onDismiss() })
+    if (creating) SpotifyPlaylistEditor(ui.model, initialItem = item, initialTracks = tracks, onDismiss = { creating = false; onDismiss() })
 }

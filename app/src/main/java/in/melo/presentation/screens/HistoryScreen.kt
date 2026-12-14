@@ -108,9 +108,10 @@ internal fun HistoryScreen(model: MeloModel, navController: NavHostController) {
                     )
                 },
                 actions = {
-                    if (local.isNotEmpty()) IconButton(onClick = { clearing = true }, modifier = Modifier.padding(end = 8.dp)) {
-                        Icon(MeloIcons.DeleteSweep, stringResource(R.string.history_clear))
-                    }
+                    if (local.isNotEmpty()) `in`.melo.presentation.components.MeloIconButton(
+                        MeloIcons.DeleteSweep, stringResource(R.string.history_clear), onClick = { clearing = true },
+                        modifier = Modifier.padding(end = 8.dp),
+                    )
                 },
             )
         },

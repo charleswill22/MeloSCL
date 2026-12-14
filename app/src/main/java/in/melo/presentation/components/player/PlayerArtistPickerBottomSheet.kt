@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import `in`.melo.presentation.components.meloPanel
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -186,10 +187,11 @@ private fun PlayerArtistShortcutCard(
 
     Surface(
         onClick = onClick,
-        color = containerColor,
+        color = androidx.compose.ui.graphics.Color.Transparent,
         contentColor = contentColor,
         shape = shape,
-        modifier = Modifier.fillMaxWidth()
+        // The theme's card, as every other picker row.
+        modifier = Modifier.fillMaxWidth().meloPanel(shape, containerColor)
     ) {
         Row(
             modifier = Modifier

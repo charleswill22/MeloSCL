@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The settings pages grouped: account and integrations, player, layout, downloads, miscellaneous. -->
+<resources>
+    <string name="settings_account_integrations_title">Account &amp; integrations</string>
+    <string name="settings_category_player_subtitle">Now playing screen, gestures and lyrics</string>
+    <string name="settings_category_downloads_subtitle">Downloaded songs and download quality</string>
+    <string name="settings_category_layout_title">Layout</string>
+    <string name="settings_category_layout_subtitle">Navigation bar, Speed Dial, Home and album pages</string>
+    <string name="settings_category_misc_title">Miscellaneous</string>
+    <string name="settings_category_misc_subtitle">Haptics, track swipes and search</string>
+    <string name="settings_section_speed_dial">Speed Dial</string>
+    <string name="settings_section_gestures">Gestures</string>
+</resources>

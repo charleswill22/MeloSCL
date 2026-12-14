@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shown when a track fails to play. -->
+    <string name="playback_error_connection">The audio connection was interrupted. Check the network, then try again.</string>
+    <string name="playback_error_stream">The audio stream could not be provided. Try again in a moment.</string>
+    <string name="playback_error_authorization">Playback authorization could not be obtained. Try again.</string>
+    <string name="playback_error_not_allowed">Spotify does not allow this track to play in this session.</string>
+    <string name="playback_error_decoding">The received audio stream cannot be decoded. Try again or pick another track.</string>
+    <string name="playback_error_output">Audio output could not start. Check the audio device, then try again.</string>
+    <string name="playback_error_generic">This track cannot be played. Try again or pick another track.</string>
+    <string name="playback_error_start">The player could not start.</string>
+    <string name="playback_error_offline">This track is not available offline.</string>
+    <string name="favorites_cannot_change">This item cannot be changed in your favorites.</string>
+</resources>

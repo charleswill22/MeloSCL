@@ -14,6 +14,7 @@ import android.media.AudioManager
 import android.util.Log
 import `in`.melo.data.jiosaavn.JioSaavn
 import `in`.melo.data.librivox.LibriVox
+import `in`.melo.data.muzo.Muzo
 import `in`.melo.data.preferences.SettingsStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -96,6 +97,8 @@ object AddonResolver {
     private const val STREAM_ATTEMPTS = 3
     /** A lossless request still accepts a row within this much of the target's length. */
     private const val SAME_RECORDING_SEC = 3
+    /** Rows this close to the queued track's runtime are the same recording; quality picks between them. */
+    private const val SAME_RUNTIME_SEC = 2
 
     /** Which add-on row each track matched, so playing it again costs one stream call. */
     private val matched = ConcurrentHashMap<String, Pair<String, AddonTrack>>()
@@ -107,7 +110,10 @@ object AddonResolver {
 
     private lateinit var app: Context
 
-    fun init(context: Context) { if (!::app.isInitialized) app = context.applicationContext }
+    fun init(context: Context) {
+        if (!::app.isInitialized) app = context.applicationContext
+        Muzo.init(app)
+    }
 
     private val store get() = AddonStore.get(app)
 
@@ -116,17 +122,25 @@ object AddonResolver {
      * a lossless-capable output, only while one is connected.
      */
     fun playbackAddons(): List<AddonConfig> {
-        val all = store.enabled()
+        val all = enabledAddons()
         if (all.none { it.needsLosslessOutput }) return all
         val lossless = losslessOutputConnected()
         return all.filter { !it.needsLosslessOutput || lossless }
     }
 
     /**
-     * The add-ons a download may be kept from: those playback may use now, less those whose
-     * manifest asks to be kept to playback (`allowDownloads: 0`).
+     * The add-ons a download may be kept from: every enabled add-on whose manifest allows
+     * downloads. Unlike playback, a download is a file written to storage, so it does not need
+     * a lossless-capable output connected: excluding those add-ons here made a FLAC add-on
+     * silently fall back to a lossy YouTube Music file on Bluetooth or speaker output.
      */
-    fun downloadAddons(): List<AddonConfig> = playbackAddons().filter { it.allowDownloads }
+    fun downloadAddons(): List<AddonConfig> = enabledAddons().filter { it.allowDownloads }
+
+    /** The listener's enabled add-ons, best first, then Muzo when it has a key and is switched on. */
+    private fun enabledAddons(): List<AddonConfig> = store.enabled() + listOfNotNull(Muzo.config())
+
+    /** Whether any source besides YouTube Music could be asked for a track right now. */
+    fun anySource(): Boolean = ::app.isInitialized && (playbackAddons().isNotEmpty() || jioSaavnOn())
 
     /** Whether the listener has JioSaavn switched on as a built-in source. */
     fun jioSaavnOn(): Boolean = ::app.isInitialized && SettingsStore.get(app).settings.value.jioSaavn
@@ -190,7 +204,10 @@ object AddonResolver {
                         (!held.first.format.beats(found.first.format) && rank.getValue(found.first.addonId) < rank.getValue(held.first.addonId))
                     if (wins) best = found
                 }
-                if (best != null) break
+                // A download is kept for later, so it should not settle for the first add-on
+                // that answers with a lossy copy while another holds the FLAC: keep asking
+                // until a lossless answer arrives or every add-on has answered.
+                if (best != null && (!forDownload || best.first.format.isLossless == true)) break
             }
         } finally {
             running.forEach { it.cancel() }
@@ -251,8 +268,14 @@ object AddonResolver {
     /** Hi-res ahead of CD quality ahead of lossy, keeping the match order within each. */
     internal fun preferred(matches: List<AddonTrack>, target: AddonMatcher.Target, sameLengthSec: Int): List<AddonTrack> {
         val sameLength = matches.filter { AddonMatcher.withinSeconds(it, target, sameLengthSec) }
-        return sameLength.ifEmpty { matches }
-            .filterNot { it.isDolbyAtmos }
+        val pool = sameLength.ifEmpty { matches }.filterNot { it.isDolbyAtmos }
+        // Quality only chooses between rows that are the same recording as far as anything shows:
+        // the queued track's own album, then a runtime within a couple of seconds of its own. A
+        // better-sounding row from another release (another language) never wins on quality.
+        val sameAlbum = pool.filter { AddonMatcher.sameAlbum(target.album, it.album) }
+        val ofAlbum = sameAlbum.ifEmpty { pool }
+        val sameRuntime = ofAlbum.filter { AddonMatcher.withinSeconds(it, target, SAME_RUNTIME_SEC) }
+        return sameRuntime.ifEmpty { ofAlbum }
             .sortedByDescending { if (it.isHiRes) 2 else if (it.isLossless) 1 else 0 }
     }
 
@@ -311,6 +334,7 @@ object AddonResolver {
     suspend fun streamRow(addonId: String, trackId: String, forDownload: Boolean = false): ResolvedStream? {
         val config = when (addonId) {
             JioSaavn.ID -> JioSaavn.config
+            Muzo.ID -> Muzo.config()
             LibriVox.ID -> LibriVox.config
             else -> store.find(addonId)
         } ?: return null
@@ -319,9 +343,9 @@ object AddonResolver {
         return open(config, row, target = null, slack = 0, fileOnly = forDownload)
     }
 
-    /** Every enabled add-on's rows for [query], in the listener's order of add-ons, then JioSaavn's. */
+    /** Every enabled add-on's rows for [query], in the listener's order of add-ons, then Muzo's and JioSaavn's. */
     suspend fun search(query: String): List<Pair<AddonConfig, AddonTrack>> = coroutineScope {
-        (store.enabled() + listOfNotNull(JioSaavn.config.takeIf { jioSaavnOn() })).map { config ->
+        (enabledAddons() + listOfNotNull(JioSaavn.config.takeIf { jioSaavnOn() })).map { config ->
             async {
                 attempt(config) { searchIn(config, query) }
                     .orEmpty().filterNot { it.id.isBlank() || it.title.isBlank() }.map { config to it }

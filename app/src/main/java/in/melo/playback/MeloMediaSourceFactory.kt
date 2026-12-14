@@ -75,7 +75,11 @@ internal class MeloMediaSourceFactory(
             return AddonMediaSource(mediaItem, { LosslessUpgrade.streamFor(key) }, addonStreams,
                 fallback = { youtube.createMediaSource(mediaItem) })
         }
-        if (!NetworkMonitor.online.value || !AddonResolver.directStreamActive()) return youtube.createMediaSource(mediaItem)
+        // A track YouTube Music refused asks the add-ons and JioSaavn first, then YouTube Music again.
+        // So does every track while YouTube is turning this connection away, unless it is already on the device.
+        val rescued = YouTubeRescue.isMarked(uri) || (`in`.melo.data.youtube.YouTubeBlock.active &&
+            AddonResolver.anySource() && !runCatching { AudioCache.isAvailableOffline(app, key) }.getOrDefault(false))
+        if (!NetworkMonitor.online.value || (!rescued && !AddonResolver.directStreamActive())) return youtube.createMediaSource(mediaItem)
         return AddonMediaSource(
             mediaItem,
             resolve = {

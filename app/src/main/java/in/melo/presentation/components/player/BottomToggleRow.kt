@@ -48,7 +48,7 @@ fun BottomToggleRow(
     Box(
         modifier = modifier.background(
             color = containerColor,
-            shape = AbsoluteSmoothCornerShape(
+            shape = (if (`in`.melo.ui.theme.MeloDesign.material) `in`.melo.ui.theme.materialCornerShape(rowCorners) else `in`.melo.ui.theme.meloSquircle(
                 cornerRadiusBL = rowCorners,
                 smoothnessAsPercentTR = 60,
                 cornerRadiusBR = rowCorners,
@@ -57,7 +57,7 @@ fun BottomToggleRow(
                 smoothnessAsPercentBR = 60,
                 cornerRadiusTR = rowCorners,
                 smoothnessAsPercentTL = 60
-            )
+            ))
         )
     ) {
         Row(
@@ -65,7 +65,7 @@ fun BottomToggleRow(
                 .fillMaxWidth()
                 .padding(8.dp)
                 .clip(
-                    AbsoluteSmoothCornerShape(
+                    (if (`in`.melo.ui.theme.MeloDesign.material) `in`.melo.ui.theme.materialCornerShape(rowCorners) else `in`.melo.ui.theme.meloSquircle(
                         cornerRadiusBL = rowCorners,
                         smoothnessAsPercentTR = 60,
                         cornerRadiusBR = rowCorners,
@@ -74,7 +74,7 @@ fun BottomToggleRow(
                         smoothnessAsPercentBR = 60,
                         cornerRadiusTR = rowCorners,
                         smoothnessAsPercentTL = 60
-                    )
+                    ))
                 )
                 .background(Color.Transparent),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -62,8 +62,9 @@ class LocalAndLyricsTest {
     @Test fun settingsSurviveARoundTripAndOldBackups() {
         val custom = AppSettings(disableBlur = true, language = "en", navBarCompact = true, hapticsEnabled = false)
         assertEquals(custom, AppSettings.fromJson(custom.toJson()))
+        // An old backup with the removed scrollbar switch still loads.
         val partial = AppSettings.fromJson(JSONObject().put("showScrollbar", false))
-        assertFalse(partial.showScrollbar)
+        assertEquals(AppSettings(), partial)
         assertFalse(partial.disableBlur)
     }
 }

@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.screens
 
+import `in`.melo.sharedui.components.longPressMenuClickable
 import `in`.melo.presentation.icons.MeloIcons
 import `in`.melo.ui.theme.artworkOutline
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -42,7 +43,7 @@ import `in`.melo.presentation.components.SmartImageListTargetSize
 import `in`.melo.presentation.components.artworkRim
 import `in`.melo.ui.theme.MeloLayout
 
-/** Four-row track shelf: each column pages sideways, leaving the next cover in view. */
+/** Four-row track shelf: each column pages sideways, leaving the next cover in view. Wide screens show columns side by side. */
 @Composable
 internal fun CompactTrackShelf(
     tracks: List<Music>,
@@ -53,7 +54,7 @@ internal fun CompactTrackShelf(
     val pages = remember(tracks) { tracks.chunked(4) }
     val state = rememberLazyListState()
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val width = (maxWidth - MeloLayout.PageGutter * 2 - 24.dp).coerceAtLeast(160.dp)
+        val width = MeloLayout.shelfPageWidth(maxWidth - MeloLayout.PageGutter * 2, gap = 12.dp, peek = 24.dp)
         LazyRow(
             state = state,
             flingBehavior = rememberSnapFlingBehavior(state, snapPosition = SnapPosition.Start),
@@ -81,7 +82,7 @@ private fun CompactTrackRow(track: Music, onClick: () -> Unit, onOptions: () -> 
     val shape = MeloLayout.SmallArtworkShape
     Row(
         Modifier.fillMaxWidth().heightIn(min = RowHeight)
-            .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onOptions),
+            .longPressMenuClickable(onClick = onClick, onLongClick = onOptions),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SmartImage(
@@ -92,7 +93,8 @@ private fun CompactTrackRow(track: Music, onClick: () -> Unit, onOptions: () -> 
         Row(
             Modifier.weight(1f).heightIn(min = RowHeight).padding(start = MeloLayout.Space3)
                 .drawBehind {
-                    if (showSeparator) {
+                    // The hairline belongs to the list, so a lifted row goes without it.
+                    if (showSeparator && !`in`.melo.sharedui.components.LongPressOrigin.recording) {
                         val y = size.height - MeloLayout.Hairline.toPx() / 2f
                         drawLine(separator, Offset(0f, y), Offset(size.width, y), MeloLayout.Hairline.toPx())
                     }
@@ -105,7 +107,7 @@ private fun CompactTrackRow(track: Music, onClick: () -> Unit, onOptions: () -> 
                 Text(track.subtitle, style = MaterialTheme.typography.bodyMedium,
                     color = colors.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = onOptions, modifier = Modifier.size(MeloLayout.ControlSize)) {
+            `in`.melo.presentation.components.MeloRowIconButton(onClick = onOptions, modifier = Modifier.size(MeloLayout.ControlSize)) {
                 Icon(MeloIcons.MoreHoriz, stringResource(R.string.player_cd_more_options),
                     tint = colors.label, modifier = Modifier.size(MeloLayout.IconMedium))
             }

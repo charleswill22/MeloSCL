@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.components
 
+import `in`.melo.sharedui.components.pressWash
 import `in`.melo.ui.theme.MeloAlpha
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -18,6 +19,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.foundation.border
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -35,8 +38,20 @@ import `in`.melo.presentation.utils.LocalReducedMotion
 val LocalHomeGradients = staticCompositionLocalOf { true }
 val LocalHomePressMotion = staticCompositionLocalOf { true }
 
-/** A subtle light-catching rim for artwork thumbnails. */
-fun Modifier.artworkRim(shape: Shape, glass: Boolean = false): Modifier = drawWithCache {
+/**
+ * A subtle light-catching rim for artwork thumbnails. Neo-Brutalism frames them in the ink border
+ * instead, as [`in`.melo.ui.theme.artworkOutline] does for every other cover, so a Home card with
+ * a rim matches the cards beside it.
+ */
+fun Modifier.artworkRim(shape: Shape, glass: Boolean = false): Modifier = composed {
+    if (`in`.melo.ui.theme.isBrutalDesign()) {
+        border(`in`.melo.ui.theme.BrutalTokens.Border, `in`.melo.ui.theme.brutalInk(), shape)
+    } else {
+        lightRim(shape, glass)
+    }
+}
+
+private fun Modifier.lightRim(shape: Shape, glass: Boolean): Modifier = drawWithCache {
     val width = if (glass) 1.25.dp.toPx() else 0.75.dp.toPx()
     val outline = shape.createOutline(size.copy(width = size.width - width, height = size.height - width), layoutDirection, this)
     val rim = Brush.verticalGradient(
@@ -62,8 +77,13 @@ fun Modifier.meloPress(source: MutableInteractionSource, enabled: Boolean = true
     return graphicsLayer { scaleX = scale; scaleY = scale }
 }
 
+/**
+ * A card's press: a rounded wash around it, the card itself staying still. Under Google it is
+ * the theme's ripple, kept inside the card's own [shape] when the card gives one.
+ */
 @Composable
-fun Modifier.homePress(source: MutableInteractionSource): Modifier = meloPress(source)
+fun Modifier.homePress(source: MutableInteractionSource, shape: androidx.compose.ui.graphics.Shape? = null): Modifier =
+    pressWash(source, shape = shape)
 
 /** Mood colors paired with contrasting text for legibility. */
 fun moodColors(mood: HomeMood): Pair<Color, Color> = when (mood) {

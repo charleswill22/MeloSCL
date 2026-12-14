@@ -49,8 +49,8 @@ android {
         applicationId = resolvedApplicationId
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "1.4.2-beta.4"
+        versionCode = 16
+        versionName = "1.5.0-beta.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // A fork must never offer the upstream APK as an update.
         buildConfigField("String", "UPDATE_REPOSITORY", "\"$updateRepository\"")
@@ -60,7 +60,12 @@ android {
         buildConfigField("String", "LASTFM_SECRET", "\"${scrobbleKey("LASTFM_SECRET")}\"")
         buildConfigField("String", "SONOSPHERE_API_KEY", "\"${scrobbleKey("SONOSPHERE_API_KEY")}\"")
         buildConfigField("String", "SONOSPHERE_SECRET", "\"${scrobbleKey("SONOSPHERE_SECRET")}\"")
+        // The Melo Together server new rooms are made on: the public one unless TOGETHER_SERVER says
+        // otherwise (like the keys above). Users can set their own in the app.
+        val togetherServer = scrobbleKey("TOGETHER_SERVER").ifBlank { "https://melo-together.onrender.com" }
+        buildConfigField("String", "TOGETHER_SERVER", "\"$togetherServer\"")
         buildConfigField("boolean", "IS_TV", "false")
+        buildConfigField("boolean", "IS_ISLAND", "false")
     }
 
     // One code base, two apps: the phone app and the Android TV app, which installs beside it.
@@ -74,6 +79,14 @@ android {
             dimension = "device"
             applicationIdSuffix = ".tv"
             buildConfigField("boolean", "IS_TV", "true")
+        }
+        // The phone app under a package name ColorOS (Fluid Cloud) and OriginOS (Atomic Island)
+        // already list for their media capsule, which is offered only to apps they allow by name.
+        // It replaces any installed app with that name and cannot sit beside it.
+        create("island") {
+            dimension = "device"
+            applicationId = "com.netease.cloudmusic"
+            buildConfigField("boolean", "IS_ISLAND", "true")
         }
     }
 
@@ -126,11 +139,15 @@ android {
  * re-jar it; the dependencies it would have carried are declared by hand below.
  */
 // The Firebase project knows only the phone app, so the TV app is built without Firebase's
-// resources; analytics then stays off on TV, which the app already allows for.
+// resources; analytics then stays off on TV, which the app already allows for. The island app
+// has a package name of its own too: it gets Firebase only when app/google-services.json (or
+// app/src/island/google-services.json) holds an Android client for com.netease.cloudmusic, and is otherwise built the same way.
+val islandFirebase = file("src/island/google-services.json").isFile ||
+    file("google-services.json").takeIf { it.isFile }?.readText()?.contains("\"com.netease.cloudmusic\"") == true
 tasks.configureEach {
-    if (name.contains("TvDebug") || name.contains("TvRelease")) {
-        if (name.contains("GoogleServices")) enabled = false
-    }
+    val withoutFirebase = name.contains("TvDebug") || name.contains("TvRelease") ||
+        (!islandFirebase && (name.contains("IslandDebug") || name.contains("IslandRelease")))
+    if (withoutFirebase && name.contains("GoogleServices")) enabled = false
 }
 
 val newPipeExtractorRaw: Configuration by configurations.creating {
@@ -149,11 +166,14 @@ val newPipeExtractorStripped = tasks.register<org.gradle.api.tasks.bundling.Jar>
 }
 
 dependencies {
+    implementation(project(":sharedUi"))
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
     implementation("com.google.firebase:firebase-analytics")
     implementation("com.google.firebase:firebase-crashlytics")
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.browser:browser:1.8.0")
+    // QR codes for Melo Together invites.
+    implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     implementation("androidx.lifecycle:lifecycle-process:2.9.4")
@@ -206,7 +226,7 @@ dependencies {
     implementation("com.google.code.findbugs:jsr305:3.0.2")
     implementation("org.mozilla:rhino:1.8.1")
     implementation("org.mozilla:rhino-engine:1.8.1")
-    implementation("io.github.dokar3:quickjs-kt-android:1.0.14")
+    implementation("io.github.dokar3:quickjs-kt-android:1.1.3")
     implementation("androidx.datastore:datastore-preferences:1.1.7")
     implementation("androidx.work:work-runtime-ktx:2.10.1")
     // AutoMix's beat and vocal models: onnxruntime-android 1.28.0 with libonnxruntime.so rebuilt from the

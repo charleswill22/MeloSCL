@@ -170,7 +170,8 @@ abstract class MediaWidget : AppWidgetProvider() {
             val snapshot = MediaWidgetSnapshot.load(context)
             // Keyed on the artwork rather than the track: two tracks off one
             // album are one picture, so moving through an album redraws nothing.
-            val key = snapshot.artworkUrl ?: KEY_NO_ARTWORK
+            val material = WidgetDesign.material(context)
+            val key = (snapshot.artworkUrl ?: KEY_NO_ARTWORK) + WidgetDesign.keySuffix(material)
             for (id in ids) {
                 val budget = when (deadline) {
                     null -> RENDER_TIMEOUT_MS
@@ -180,7 +181,7 @@ abstract class MediaWidget : AppWidgetProvider() {
                 // showing, which is the same thing they would keep if their
                 // render had timed out.
                 if (budget <= 0L) return
-                withTimeoutOrNull(budget) { render(context, manager, id, snapshot, key, fallbackWidthDp) }
+                withTimeoutOrNull(budget) { render(context, manager, id, snapshot, key, fallbackWidthDp, material) }
             }
         }
 
@@ -191,8 +192,9 @@ abstract class MediaWidget : AppWidgetProvider() {
             snapshot: MediaWidgetSnapshot,
             key: String,
             fallbackWidthDp: Int,
+            material: Boolean,
         ) {
-            val size = measure(context, manager, id, fallbackWidthDp)
+            val size = measure(context, manager, id, fallbackWidthDp, material)
             val cached = MediaWidgetArt.peek(key, size.widthPx, size.heightPx, size.bandPx)
             if (cached == null) {
                 // The picture still has to be drawn, and that can mean a network
@@ -209,7 +211,7 @@ abstract class MediaWidget : AppWidgetProvider() {
                 // the old cover for the fraction of a second the new one takes is
                 // the smaller wrong: it is briefly the wrong picture rather than
                 // durably no picture.
-                manager.push(id, views(context, snapshot, size, lastArt[id]))
+                manager.push(id, views(context, snapshot, size, lastArt[id], material))
             }
             val art = cached ?: MediaWidgetArt.render(
                 context = context,
@@ -221,7 +223,7 @@ abstract class MediaWidget : AppWidgetProvider() {
                 cornerRadiusPx = size.cornerRadiusPx,
             )
             lastArt[id] = art
-            manager.push(id, views(context, snapshot, size, art))
+            manager.push(id, views(context, snapshot, size, art, material))
         }
 
         // ---- views ----
@@ -231,6 +233,7 @@ abstract class MediaWidget : AppWidgetProvider() {
             snapshot: MediaWidgetSnapshot,
             size: WidgetSize,
             art: Bitmap?,
+            material: Boolean,
         ): RemoteViews {
             val layout =
                 if (size.wide) R.layout.widget_media_wide else R.layout.widget_media_compact
@@ -265,6 +268,11 @@ abstract class MediaWidget : AppWidgetProvider() {
                     if (snapshot.isPlaying) R.string.widget_pause else R.string.widget_play,
                 ),
             )
+            if (material) {
+                // Google: Material You's filled play button in the wallpaper's accent.
+                views.setInt(R.id.widget_toggle, "setBackgroundResource", R.drawable.widget_toggle_material)
+                WidgetDesign.tintOnContainer(context, views, R.id.widget_toggle)
+            }
 
             // On the root, not on widget_art: the root is the last view offered a
             // touch, so this catches every pixel that isn't a button — including
@@ -363,6 +371,7 @@ abstract class MediaWidget : AppWidgetProvider() {
             manager: AppWidgetManager,
             id: Int,
             fallbackWidthDp: Int,
+            material: Boolean,
         ): WidgetSize {
             val options = runCatching { manager.getAppWidgetOptions(id) }.getOrNull()
             val landscape =
@@ -403,7 +412,9 @@ abstract class MediaWidget : AppWidgetProvider() {
                 // Scaled by the same factor as the bitmap, or the blurred region
                 // would stop lining up with the band laid over it.
                 bandPx = (band * scale).roundToInt().coerceAtLeast(1),
-                cornerRadiusPx = resources.getDimension(R.dimen.widget_corner_radius) * scale,
+                cornerRadiusPx = WidgetDesign.cornerRadiusPx(
+                    context, resources.getDimension(R.dimen.widget_corner_radius), material,
+                ) * scale,
             )
         }
 

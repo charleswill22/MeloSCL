@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shown when a track fails to play. -->
+    <string name="playback_error_connection">Die Audioverbindung wurde unterbrochen. Prüfe das Netzwerk und versuche es erneut.</string>
+    <string name="playback_error_stream">Der Audiostream konnte nicht bereitgestellt werden. Versuche es gleich noch einmal.</string>
+    <string name="playback_error_authorization">Die Wiedergabeberechtigung konnte nicht abgerufen werden. Versuche es erneut.</string>
+    <string name="playback_error_not_allowed">Spotify erlaubt die Wiedergabe dieses Titels in dieser Sitzung nicht.</string>
+    <string name="playback_error_decoding">Der empfangene Audiostream kann nicht dekodiert werden. Versuche es erneut oder wähle einen anderen Titel.</string>
+    <string name="playback_error_output">Die Audioausgabe konnte nicht starten. Prüfe das Audiogerät und versuche es erneut.</string>
+    <string name="playback_error_generic">Dieser Titel kann nicht abgespielt werden. Versuche es erneut oder wähle einen anderen Titel.</string>
+    <string name="playback_error_start">Der Player konnte nicht starten.</string>
+    <string name="playback_error_offline">Dieser Titel ist offline nicht verfügbar.</string>
+    <string name="favorites_cannot_change">Dieses Element kann in deinen Favoriten nicht geändert werden.</string>
+</resources>

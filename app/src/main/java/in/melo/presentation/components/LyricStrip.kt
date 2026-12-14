@@ -177,38 +177,28 @@ private fun SyncedStripLine(
     onClick: () -> Unit,
 ) {
     val clock = rememberLyricClock(positionFlow, offsetMs, null, isPlaying)
-    val index by remember(lines) { derivedStateOf { lines.indexOfLast { it.time <= clock.value } } }
-    val current = lines.getOrNull(index)
+    val song = remember(lines) { StripSong(lines) }
+    val index by remember(song) { derivedStateOf { song.lines.indexOfLast { it.time <= clock.value } } }
+    val current = song.lines.getOrNull(index)
     val instrumental = current == null || current.isGap
-    val firstSung = remember(lines) { lines.indexOfFirst { !it.isGap } }
     val instrumentalText = stringResource(R.string.lyrics_instrumental)
     val text = if (instrumental) instrumentalText else current!!.line
 
-    // Where the break a gap line belongs to began: a break can be several bare stamps in a row.
-    val breakStart: (Int) -> Int = { at ->
-        var start = at
-        while (start - 1 >= firstSung.coerceAtLeast(0) && lines[start - 1].isGap) start--
-        start
-    }
-    val isIntro: (Int) -> Boolean = { at -> firstSung >= 0 && at < firstSung }
-    val isBreakBar: (Int, SyncedLine?) -> Boolean = { at, item ->
-        isIntro(at) || (item != null && item.isGap && firstSung >= 0)
-    }
-
     StripRow(onClick) {
         AnimatedContent(
-            targetState = Triple(index, current, text),
+            // Each line carries its own song's lyrics: a line still leaving after a song change
+            // is looked up in the song it came from, not the one arriving.
+            targetState = StripLine(song, index, current, text),
             // One bar for the whole of a break, however many stamps it is made of.
             contentKey = { state ->
                 when {
-                    isIntro(state.first) -> "intro"
-                    isBreakBar(state.first, state.second) -> "break@${breakStart(state.first)}"
+                    state.song.isIntro(state.index) -> state.song to "intro"
+                    state.isBreakBar -> state.song to "break@${state.song.breakStart(state.index)}"
                     else -> state
                 }
             },
             transitionSpec = {
-                val barInvolved = isBreakBar(initialState.first, initialState.second) !=
-                    isBreakBar(targetState.first, targetState.second)
+                val barInvolved = initialState.isBreakBar != targetState.isBreakBar
                 if (barInvolved) {
                     val move = tween<IntOffset>(BreakMorphMs, easing = BreakEasing)
                     (fadeIn(tween(BreakMorphMs - 80, delayMillis = 80, easing = LinearOutSlowInEasing)) +
@@ -228,20 +218,14 @@ private fun SyncedStripLine(
             },
             label = "currentLyric",
             modifier = Modifier.weight(1f, fill = false),
-        ) { (lineIndex, lineItem, lineText) ->
+        ) { strip ->
+            val (stripSong, lineIndex, lineItem, lineText) = strip
+            val stripLines = stripSong.lines
             val itemInstrumental = lineItem == null || lineItem.isGap
-            val breakSpan = when {
-                isIntro(lineIndex) -> 0L to lines[firstSung].time.toLong()
-                isBreakBar(lineIndex, lineItem) && lineItem != null -> {
-                    val began = lines[breakStart(lineIndex)].time.toLong()
-                    val until = lines.subList(lineIndex + 1, lines.size).firstOrNull { !it.isGap }?.time?.toLong()
-                    until?.let { began to it }
-                }
-                else -> null
-            }?.takeIf { (from, until) -> until > from }
-            val swept = remember(lineItem, lineIndex) {
+            val breakSpan = stripSong.breakSpan(lineIndex, lineItem)
+            val swept = remember(stripSong, lineItem, lineIndex) {
                 lineItem?.takeIf { !itemInstrumental && !it.words.isNullOrEmpty() }?.let {
-                    SweptLine.of(it, lines.getOrNull(lineIndex + 1)?.time ?: durationMs.toInt())
+                    SweptLine.of(it, stripLines.getOrNull(lineIndex + 1)?.time ?: durationMs.toInt())
                 }?.takeIf { it.hasWords }
             }
             when {
@@ -264,7 +248,7 @@ private fun SyncedStripLine(
                 else -> {
                     // No word timing: the line crosses its overflow over its own time.
                     val from = lineItem!!.time.toLong()
-                    val until = lines.getOrNull(lineIndex + 1)?.time?.toLong() ?: durationMs
+                    val until = stripLines.getOrNull(lineIndex + 1)?.time?.toLong() ?: durationMs
                     var rtl by remember(lineText) { mutableStateOf(false) }
                     Text(
                         text = lineText,
@@ -286,6 +270,42 @@ private fun SyncedStripLine(
         }
         Chevron(ink)
     }
+}
+
+/**
+ * One song's synced lines, with the lookups the strip makes into them. Compared by identity:
+ * a new song is a new [StripSong], so nothing from one song is ever looked up in another.
+ */
+internal class StripSong(val lines: List<SyncedLine>) {
+    private val firstSung = lines.indexOfFirst { !it.isGap }
+
+    fun isIntro(at: Int): Boolean = firstSung >= 0 && at < firstSung
+
+    fun isBreakBar(at: Int, item: SyncedLine?): Boolean =
+        isIntro(at) || (item != null && item.isGap && firstSung >= 0)
+
+    /** Where the break a gap line belongs to began: a break can be several bare stamps in a row. */
+    fun breakStart(at: Int): Int {
+        var start = at.coerceIn(0, lines.size)
+        while (start - 1 >= firstSung.coerceAtLeast(0) && lines.getOrNull(start - 1)?.isGap == true) start--
+        return start
+    }
+
+    /** The time a break bar counts down across, from its own stamp to the next sung line. */
+    fun breakSpan(at: Int, item: SyncedLine?): Pair<Long, Long>? = when {
+        isIntro(at) -> 0L to lines[firstSung].time.toLong()
+        item != null && isBreakBar(at, item) -> {
+            val began = lines.getOrNull(breakStart(at))?.time?.toLong()
+            val until = (at + 1 until lines.size).firstOrNull { !lines[it].isGap }?.let { lines[it].time.toLong() }
+            if (began != null && until != null) began to until else null
+        }
+        else -> null
+    }?.takeIf { (from, until) -> until > from }
+}
+
+/** The strip's current line: where it is in [song], and what it shows. */
+internal data class StripLine(val song: StripSong, val index: Int, val item: SyncedLine?, val text: String) {
+    val isBreakBar: Boolean get() = song.isBreakBar(index, item)
 }
 
 /** A break counts itself down: a thin bar from the break's own stamp to the next sung line. */

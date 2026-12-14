@@ -46,6 +46,7 @@ data class YouTubeRelations(val album: Music?, val artists: List<Music>)
 object YouTubePages {
     private val relations = ConcurrentHashMap<String, YouTubeRelations>()
     private val artistSearchCache = ConcurrentHashMap<String, Music>()
+    private val artistPictures = ConcurrentHashMap<String, String>()
 
     /** Kept from each search or browse row, so a track menu can open its album or artist at once. */
     internal fun remember(videoId: String, value: YouTubeRelations) {
@@ -280,6 +281,40 @@ object YouTubePages {
         return rows
     }
 
+    /**
+     * An artist's subscribers and monthly listeners as YouTube Music's header gives them, found by
+     * [browseId] or, for an artist from elsewhere, by matching [name] to a channel. Null when the
+     * artist or its header can't be reached.
+     */
+    internal fun artistHeaderStats(name: String, browseId: String?): Pair<Long?, Long?>? {
+        val id = browseId ?: searchArtist(name)?.id?.removePrefix(YTM_ARTIST_PREFIX) ?: return null
+        val response = YouTubeMusic.browseRequest("browse", JSONObject().put("browseId", id))
+        var hero: JSONObject? = null
+        walkJson(response) { node ->
+            if (hero == null) hero = node.optJSONObject("musicImmersiveHeaderRenderer")
+                ?: node.optJSONObject("musicVisualHeaderRenderer")
+        }
+        val head = hero ?: responsiveHeader(response) ?: return null
+        val followers = (head.optJSONObject("subscriptionButton")?.optJSONObject("subscribeButtonRenderer")
+            ?.optJSONObject("subscriberCountText") ?: head.optJSONObject("subscriberCountText"))
+            ?.let(::textValue)?.let(::abbreviatedCount)
+        val audience = head.optJSONObject("monthlyListenerCount")?.optJSONArray("runs")?.firstText()?.let(::abbreviatedCount)
+        return followers to audience
+    }
+
+    /** The picture of an artist channel, from its page header alone; kept for the session. */
+    internal fun artistPicture(browseId: String): String? {
+        artistPictures[browseId]?.let { return it }
+        val response = YouTubeMusic.browseRequest("browse", JSONObject().put("browseId", browseId))
+        var hero: JSONObject? = null
+        walkJson(response) { node ->
+            if (hero == null) hero = node.optJSONObject("musicImmersiveHeaderRenderer")
+                ?: node.optJSONObject("musicVisualHeaderRenderer")
+        }
+        val head = hero ?: responsiveHeader(response) ?: return null
+        return thumbnail(head)?.also { artistPictures[browseId] = it }
+    }
+
     /** Resolves a local Replay artist name to the matching YouTube artist channel, when available. */
     internal fun searchArtist(name: String): Music? {
         val key = artistKey(name)
@@ -338,7 +373,37 @@ object YouTubePages {
         return found.filterNot { it.isPodcastSearchContainer() }.distinctBy(Music::id)
     }
 
-    private fun searchRow(row: JSONObject, cardArtist: String): Music? {
+    /**
+     * One kind of result alone (albums, artists or playlists), with its continuation, as a search
+     * tab asks for it: a full page of that kind rather than the few the mixed search holds.
+     */
+    fun searchKind(query: String, kind: MusicKind): YouTubePage {
+        val params = when (kind) {
+            MusicKind.Album -> ALBUMS_FILTER
+            MusicKind.Artist -> ARTISTS_FILTER
+            MusicKind.Playlist -> PLAYLISTS_FILTER
+            else -> throw IllegalArgumentException("No search filter for $kind")
+        }
+        val response = YouTubeMusic.browseRequest("search", JSONObject().put("query", query).put("params", params))
+        return YouTubePage(kindRows(response, kind), findContinuation(response, preferShelf = false))
+    }
+
+    fun searchKindMore(token: String, kind: MusicKind): YouTubePage {
+        val response = YouTubeMusic.browseRequest("search", JSONObject().put("continuation", token))
+        return YouTubePage(kindRows(response, kind), findContinuation(response, preferShelf = false))
+    }
+
+    private fun kindRows(response: JSONObject, kind: MusicKind): List<Music> {
+        val found = ArrayList<Music>()
+        walkJson(response) { node ->
+            val row = node.optJSONObject("musicResponsiveListItemRenderer") ?: return@walkJson
+            searchRow(row, "", labelled = false)?.takeIf { it.kind == kind }?.let(found::add)
+        }
+        return found.filterNot { it.isPodcastSearchContainer() }.distinctBy(Music::id)
+    }
+
+    /** [labelled]: the row's subtitle opens with its kind ("Album"); a filtered search may leave it out. */
+    private fun searchRow(row: JSONObject, cardArtist: String, labelled: Boolean = true): Music? {
         parseTrackRow(row)?.let { track ->
             // Use YouTube's row media type, never words from the song title or artist.
             if (isPodcastRow(row)) return null
@@ -346,8 +411,9 @@ object YouTubePages {
         }
         if (isPodcastRow(row)) return null
         val flex = row.optJSONArray("flexColumns") ?: return null
-        val second = flex.optJSONObject(1)?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+        val read = flex.optJSONObject(1)?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
             ?.optJSONObject("text")?.optJSONArray("runs")?.parts().orEmpty()
+        val second = if (labelled || read.firstOrNull() in KIND_LABELS) read else listOf("") + read
         val label = second.firstOrNull().orEmpty()
         if (label == "Episode" || label == "Podcast" || label == "Profile") return null
         val browse = row.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")
@@ -410,15 +476,24 @@ object YouTubePages {
         val picture = thumbnail(head)
         val description = head.optJSONObject("description")?.optJSONArray("runs")?.texts()?.joinToString("").orEmpty()
         val audience = head.optJSONObject("monthlyListenerCount")?.optJSONArray("runs")?.firstText()
+        val followers = (head.optJSONObject("subscriptionButton")?.optJSONObject("subscribeButtonRenderer")
+            ?.optJSONObject("subscriberCountText") ?: head.optJSONObject("subscriberCountText"))
+            ?.let(::textValue)?.let(::abbreviatedCount)
         val artist = Music(YTM_ARTIST_PREFIX + browseId, name, "Artist", MusicKind.Artist, imageUrl = picture, note = description)
         var songs = emptyList<Music>()
         val plays = HashMap<String, Long>()
+        var allSongsPage: String? = null
         val albums = ArrayList<Music>()
         val singles = ArrayList<Music>()
         val similar = ArrayList<Music>()
         walkJson(response) { node ->
             node.optJSONObject("musicShelfRenderer")?.let { shelf ->
                 if (songs.isNotEmpty()) return@let
+                // The shelf shows a handful of songs; its title and "See all" lead to the full list.
+                allSongsPage = shelf.optJSONObject("bottomEndpoint")?.optJSONObject("browseEndpoint")?.optString("browseId")
+                    ?.takeIf(String::isNotBlank)
+                    ?: shelf.optJSONObject("title")?.optJSONArray("runs")?.optJSONObject(0)?.optJSONObject("navigationEndpoint")
+                        ?.optJSONObject("browseEndpoint")?.optString("browseId")?.takeIf(String::isNotBlank)
                 val rows = shelf.optJSONArray("contents") ?: return@let
                 songs = (0 until rows.length()).mapNotNull { index ->
                     val row = rows.optJSONObject(index)?.optJSONObject("musicResponsiveListItemRenderer") ?: return@mapNotNull null
@@ -439,6 +514,10 @@ object YouTubePages {
                 }
             }
         }
+        allSongsPage?.let { page ->
+            val every = runCatching { YouTubeMusic.artistSongs(page) }.getOrDefault(emptyList())
+            if (every.size > songs.size) songs = (songs + every).distinctBy(Music::id)
+        }
         val releases = (albums + singles).distinctBy(Music::id)
         // Smaller artists have no Songs shelf, only releases: their tracks come from those, albums first.
         if (songs.isEmpty()) {
@@ -447,7 +526,7 @@ object YouTubePages {
             }.distinctBy(Music::id)
         }
         val profile = ArtistProfile(
-            monthlyListeners = audience?.let(::abbreviatedCount), approximate = true,
+            monthlyListeners = audience?.let(::abbreviatedCount), subscribers = followers, approximate = true,
             playCounts = plays, albums = albums.map(Music::id), singles = singles.map(Music::id),
             biography = description,
         )
@@ -601,7 +680,7 @@ object YouTubePages {
                 ?: return@walkJson
             val byline = selectedRenderer.optJSONObject("longBylineText")?.optJSONArray("runs")
                 ?: selectedRenderer.optJSONObject("shortBylineText")?.optJSONArray("runs")
-            val artist = byline?.parts()?.joinToString(" · ").orEmpty()
+            val credit = queueByline(byline)
             val thumbs = selectedRenderer.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
             val image = thumbs?.optJSONObject((thumbs.length() - 1).coerceAtLeast(0))?.optString("url")
                 ?.takeIf(String::isNotBlank)
@@ -610,8 +689,9 @@ object YouTubePages {
                     ?: holder.optString("simpleText").takeIf(String::isNotBlank)
             }?.let(::durationMs) ?: 0
             rows.putIfAbsent(videoId, Music(
-                id = YTM_TRACK_PREFIX + videoId, title = title, subtitle = artist, kind = MusicKind.Track,
+                id = YTM_TRACK_PREFIX + videoId, title = title, subtitle = credit.artist, kind = MusicKind.Track,
                 imageUrl = largestYouTubeImage(image, videoId), durationMs = duration,
+                album = credit.album, note = credit.year,
             ))
         }
         if (rows.isNotEmpty()) return rows.values.toList()
@@ -687,6 +767,28 @@ object YouTubePages {
 
     private fun JSONObject.runs(): JSONArray? = optJSONArray("runs")
     private fun JSONArray.firstText(): String? = optJSONObject(0)?.optString("text")?.takeIf(String::isNotBlank)
+
+    /** The artist, album and year of a queue row's byline ("Artist • Album • 1999"). */
+    internal data class QueueCredit(val artist: String, val album: String, val year: String)
+
+    /**
+     * A queue row's byline is the artist group, then the album and the year. Only the artist
+     * group belongs in the subtitle; the album and a four-digit year go in their own fields.
+     */
+    internal fun queueByline(runs: JSONArray?): QueueCredit {
+        val parts = runs?.parts().orEmpty()
+        val year = parts.lastOrNull { QUEUE_YEAR.matches(it) }.orEmpty()
+        val artist = artistCreditOf(parts)
+        val artistIndex = parts.indexOf(artist)
+        val album = parts.withIndex().firstOrNull { (index, part) ->
+            index > artistIndex && !QUEUE_YEAR.matches(part) && !QUEUE_COUNT.matches(part)
+        }?.value.orEmpty()
+        return QueueCredit(artist, album, year)
+    }
+
+    private val QUEUE_YEAR = Regex("\\d{4}")
+    private val QUEUE_COUNT = Regex("^[\\d.,]+[KMB]?\\s+(?:plays|views|likes?)$", RegexOption.IGNORE_CASE)
+
     /**
      * The parts of a subtitle, split at its bullets. Runs between two bullets are one part,
      * so "A", " & ", "B" stays the single part "A & B" and never shows " & " as a name.
@@ -705,6 +807,13 @@ object YouTubePages {
     private fun JSONArray.texts(): List<String> = (0 until length()).mapNotNull { optJSONObject(it)?.optString("text") }
 
     private val PLAYS = Regex("^([\\d.,]+[KMB]?) (?:plays|views)$")
+
+    // YouTube Music's search filters, as its own tabs send them.
+    private const val ALBUMS_FILTER = "EgWKAQIYAWoKEAoQAxAEEAkQBQ%3D%3D"
+    private const val ARTISTS_FILTER = "EgWKAQIgAWoKEAoQAxAEEAkQBQ%3D%3D"
+    private const val PLAYLISTS_FILTER = "EgWKAQIoAWoKEAoQAxAEEAkQBQ%3D%3D"
+    /** The words a result's subtitle opens with to name its kind. */
+    private val KIND_LABELS = setOf("Album", "Single", "EP", "Artist", "Playlist", "Song", "Video", "Episode", "Podcast", "Profile")
 }
 
 /** "28.3M", "150K", "1.2B": the approximate value YouTube abbreviates. */

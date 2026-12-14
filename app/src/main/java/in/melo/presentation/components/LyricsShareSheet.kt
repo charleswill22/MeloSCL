@@ -61,7 +61,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -81,6 +80,7 @@ import `in`.melo.data.preferences.dataStore
 import `in`.melo.presentation.icons.MeloIcons
 import `in`.melo.ui.glass.MeloSegmentedControl
 import `in`.melo.ui.glass.MeloSwitch
+import `in`.melo.ui.theme.brutalSurface
 import `in`.melo.ui.theme.LocalMeloDarkTheme
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -206,19 +206,26 @@ internal fun LyricsShareSheet(request: LyricsShareRequest, onDismiss: () -> Unit
     val shareTitle = stringResource(R.string.lyrics_share_chooser)
     val busy = exporting || saving
 
+    // Neo-Brutalism keeps its own night colours here (yellow selection, ink borders, filled
+    // blocks); the other designs keep the sheet's own dark grey.
+    val brutal = `in`.melo.ui.theme.isBrutalDesign()
+    val ink = if (brutal) `in`.melo.ui.theme.BrutalPalette.NightInk else Color.White
     CompositionLocalProvider(LocalMeloDarkTheme provides true) {
-        MaterialTheme(colorScheme = darkColorScheme(primary = MaterialTheme.colorScheme.primary)) {
+        MaterialTheme(
+            colorScheme = if (brutal) `in`.melo.ui.theme.brutalColorScheme(dark = true)
+            else darkColorScheme(primary = MaterialTheme.colorScheme.primary),
+        ) {
             MeloBottomSheet(
                 onDismissRequest = onDismiss,
                 sheetState = sheetState,
-                containerColor = Color(0xFF1C1C1E),
-                contentColor = Color.White,
+                containerColor = if (brutal) null else Color(0xFF1C1C1E),
+                contentColor = ink,
                 contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
             ) {
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .heightIn(max = (LocalConfiguration.current.screenHeightDp * SHEET_SCREEN_SHARE).dp)
+                        .heightIn(max = `in`.melo.sharedui.adaptive.currentWindowLayout.height * SHEET_SCREEN_SHARE)
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp)
                         .navigationBarsPadding()
@@ -231,13 +238,13 @@ internal fun LyricsShareSheet(request: LyricsShareRequest, onDismiss: () -> Unit
                             stringResource(R.string.lyrics_share_title),
                             fontSize = MeloTextSize.Heading,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = ink,
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
                             stringResource(R.string.lyrics_share_description),
                             fontSize = MeloTextSize.Body,
-                            color = Color.White.copy(alpha = 0.7f),
+                            color = ink.copy(alpha = 0.7f),
                             textAlign = TextAlign.Center,
                         )
                     }
@@ -272,18 +279,29 @@ internal fun LyricsShareSheet(request: LyricsShareRequest, onDismiss: () -> Unit
                     // comes out wide, a full verse narrow. Sized off the screen's height so the
                     // whole sheet, actions and all, fits.
                     val ratio = bitmap?.let { it.width.toFloat() / it.height } ?: (9f / 16f)
-                    val previewH = (LocalConfiguration.current.screenHeightDp * PREVIEW_SCREEN_SHARE).dp
+                    val previewH = `in`.melo.sharedui.adaptive.currentWindowLayout.height * PREVIEW_SCREEN_SHARE
                     val cardDescription = stringResource(R.string.lyrics_share_card_description)
                     val preview = Modifier
                         .fillMaxWidth(0.92f)
                         .wrapContentWidth()
                         .height(previewH)
                         .aspectRatio(ratio, matchHeightConstraintsFirst = true)
-                        .clip(RoundedCornerShape(MeloLayout.CornerGroup))
+                        .then(
+                            if (brutal) {
+                                Modifier.brutalSurface(
+                                    RoundedCornerShape(`in`.melo.ui.theme.BrutalTokens.CornerLarge),
+                                    `in`.melo.ui.theme.BrutalPalette.NightRaised,
+                                    ink,
+                                    shadow = `in`.melo.ui.theme.BrutalTokens.ShadowLarge,
+                                )
+                            } else {
+                                Modifier.clip(RoundedCornerShape(MeloLayout.CornerGroup))
+                            },
+                        )
                         .semantics { contentDescription = cardDescription }
                     if (bitmap == null) {
-                        Box(preview.background(Color.White.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) {
-                            MeloSpinner(modifier = Modifier.size(26.dp), color = Color.White.copy(alpha = 0.75f))
+                        Box(preview.then(if (brutal) Modifier else Modifier.background(Color.White.copy(alpha = 0.06f))), contentAlignment = Alignment.Center) {
+                            MeloSpinner(modifier = Modifier.size(26.dp), color = ink.copy(alpha = 0.75f))
                         }
                     } else {
                         Box(preview, contentAlignment = Alignment.Center) {
@@ -310,8 +328,17 @@ internal fun LyricsShareSheet(request: LyricsShareRequest, onDismiss: () -> Unit
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(MeloLayout.CornerRow))
-                            .background(PlainFill)
+                            .then(
+                                if (brutal) {
+                                    Modifier.brutalSurface(
+                                        RoundedCornerShape(`in`.melo.ui.theme.BrutalTokens.Corner),
+                                        `in`.melo.ui.theme.BrutalPalette.NightRaised,
+                                        ink,
+                                    )
+                                } else {
+                                    Modifier.clip(RoundedCornerShape(MeloLayout.CornerRow)).background(PlainFill)
+                                },
+                            )
                             .toggleable(
                                 value = showLogo,
                                 enabled = !busy,
@@ -324,7 +351,7 @@ internal fun LyricsShareSheet(request: LyricsShareRequest, onDismiss: () -> Unit
                         Text(
                             stringResource(R.string.lyrics_share_show_logo),
                             fontSize = MeloTextSize.BodyLarge,
-                            color = Color.White,
+                            color = ink,
                             modifier = Modifier.weight(1f),
                         )
                         // The row is the toggle; the switch only shows its state.
@@ -385,7 +412,7 @@ internal fun LyricsShareSheet(request: LyricsShareRequest, onDismiss: () -> Unit
                         Text(
                             stringResource(R.string.lyrics_share_rendering),
                             fontSize = MeloTextSize.Caption,
-                            color = Color.White.copy(alpha = 0.5f),
+                            color = ink.copy(alpha = 0.5f),
                         )
                     }
                 }

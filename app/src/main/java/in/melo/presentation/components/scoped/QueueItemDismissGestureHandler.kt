@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.components.scoped
 
+import `in`.melo.ui.theme.MeloMotion
 import android.view.View
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -161,7 +162,7 @@ internal class QueueItemDismissGestureHandler(
                 offsetAnimatable.animateTo(
                     targetValue = -itemWidthPx,
                     animationSpec = tween(
-                        durationMillis = 180,
+                        durationMillis = MeloMotion.Fast,
                         easing = FastOutSlowInEasing
                     )
                 )

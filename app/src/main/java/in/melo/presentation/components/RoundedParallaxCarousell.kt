@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.components
 
+import `in`.melo.ui.theme.MeloMotion
 import androidx.annotation.FloatRange
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
@@ -325,7 +326,7 @@ private fun RoundedCarousel(
 
         val animatedAlpha by animateFloatAsState(
             targetValue = if (carouselStyle == CarouselStyle.ONE_PEEK && page > state.pagerState.currentPage + 1) 0f else 1f,
-            animationSpec = tween(durationMillis = 200),
+            animationSpec = tween(durationMillis = MeloMotion.Standard),
             label = "CarouselItemAlpha"
         )
 
@@ -863,7 +864,8 @@ private data class Arrangement(
                         val large = min(targetLargeSize, availableSpace)
                         val small = targetSmallSize.coerceIn(minSmallSize, maxSmallSize)
                         val medium = if (targetMediumSize > 0f) {
-                            targetMediumSize.coerceIn(small, large)
+                            // A carousel narrower than the smallest item leaves no room between them.
+                            targetMediumSize.coerceIn(min(small, large), large)
                         } else (large + small) / 2f
 
                         val items = lc + mc + sc
