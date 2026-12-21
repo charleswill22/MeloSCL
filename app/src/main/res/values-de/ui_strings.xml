@@ -276,8 +276,8 @@
     <string name="queue_recommendations_no_new">Keine neuen Empfehlungen gefunden. Erneut versuchen.</string>
     <string name="queue_tracks_empty">Warteschlange ist vorerst leer.</string>
     <plurals name="queue_tracks_lined_up">
-        <item quantity="one">1 Titel eingereiht.</item>
-        <item quantity="other">%d Titel eingereiht.</item>
+        <item quantity="one">1 Titel eingereiht</item>
+        <item quantity="other">%d Titel eingereiht</item>
     </plurals>
     <string name="search_action_clear_all">Alle löschen</string>
     <string name="search_artist_kind">Künstler</string>
@@ -289,6 +289,9 @@
     <string name="search_no_results_for_query">Keine Ergebnisse für \"%1$s\"</string>
     <string name="search_nothing_found">Nichts gefunden</string>
     <string name="search_playlist_kind">Playlist</string>
+    <string name="search_filter_videos">Videos</string>
+    <string name="search_top_result">Top-Ergebnis</string>
+    <string name="search_result_video">Video</string>
     <string name="search_placeholder">Suchen…</string>
     <string name="search_recent_searches">Letzte Suchanfragen</string>
     <string name="search_try_different_or_filters">Versuche einen anderen Suchbegriff oder prüfe deine Filter.</string>
@@ -298,18 +301,17 @@
     <string name="settings_app_language_subtitle">Wähle die in Melo verwendete Sprache.</string>
     <string name="settings_app_theme_title">Design</string>
     <string name="settings_app_theme_subtitle">Systemeinstellung verwenden oder hellen bzw. dunklen Modus wählen.</string>
+    <string name="settings_app_theme_subtitle_vibrant">Systemeinstellung verwenden oder hellen bzw. dunklen Modus wählen. Lebendig färbt die App nach dem laufenden Song.</string>
     <string name="settings_auto_rotate_patterns_subtitle">Bei jedem Besuch auf Start durch Collage-Muster wechseln.</string>
     <string name="settings_auto_rotate_patterns_title">Muster wechseln</string>
     <string name="settings_carousel_style_title">Karussell-Stil</string>
     <string name="settings_carousel_style_subtitle">Wähle, wie viele benachbarte Cover im Player hervorblitzen.</string>
-    <string name="settings_category_appearance_subtitle">App-Symbol, Design, Player, Songtexte, Listen und Navigationsleiste</string>
+    <string name="settings_category_appearance_subtitle">App-Symbol, Design und Listen</string>
     <string name="settings_category_appearance_title">Erscheinungsbild</string>
     <string name="settings_category_backup_title">Sicherung &amp; Wiederherstellung</string>
-    <string name="settings_category_behavior_subtitle">Start-Tab, Gesten und Haptik</string>
-    <string name="settings_category_behavior_title">Allgemein</string>
     <string name="settings_category_equalizer_subtitle">Klang und Presets</string>
     <string name="settings_category_equalizer_title">Equalizer</string>
-    <string name="settings_category_playback_subtitle">Klang, Equalizer, Warteschlange, Hintergrundwiedergabe und Songtexte</string>
+    <string name="settings_category_playback_subtitle">Klang, Equalizer, Übergänge, Warteschlange und Hintergrundwiedergabe</string>
     <string name="settings_category_playback_title">Wiedergabe</string>
     <string name="settings_collage_pattern_title">Collage-Muster</string>
     <string name="settings_collage_pattern_subtitle">Wähle das Muster hinter deinen angepinnten Start-Elementen.</string>
@@ -333,10 +335,16 @@
     <string name="settings_keep_playing_title">Nach Schließen weiterspielen</string>
     <string name="settings_language_system">Systemstandard</string>
     <string name="settings_lyrics_screen_section">Songtext-Ansicht</string>
-    <string name="settings_navbar_style_title">Stil der Navigationsleiste</string>
-    <string name="settings_navbar_style_subtitle">Wähle eine schwebende Leiste oder eine über die gesamte Breite.</string>
     <string name="settings_navigation_bar_section">Navigationsleiste</string>
     <string name="settings_now_playing_section">Aktuelle Wiedergabe</string>
+    <string name="settings_preview_caption">Vorschau</string>
+    <string name="settings_preview_player_description">Vorschau des Players mit diesen Einstellungen</string>
+    <string name="settings_preview_hide">Vorschau ausblenden</string>
+    <string name="settings_preview_show">Vorschau einblenden</string>
+    <string name="settings_preview_sample_title">Beispielsong</string>
+    <string name="settings_preview_sample_artist">Melo</string>
+    <string name="settings_preview_page_description">Eine Bibliotheksseite mit diesen Einstellungen</string>
+    <string name="settings_preview_home_description">Die Startseite mit diesen Speed-Dial- und Tableisten-Einstellungen</string>
     <string name="settings_player_artwork_gradient_title">Cover-Farbverlauf im Player</string>
     <string name="settings_player_artwork_gradient_subtitle">Mischt die Farben des Covers hinter dem Player</string>
     <string name="settings_player_backdrop_title">Player-Hintergrund</string>
@@ -360,8 +368,6 @@
     <string name="settings_show_queue_history_title">Warteschlangen-Verlauf anzeigen</string>
     <string name="settings_autoplay_similar_subtitle">Spiele verwandte Titel weiter, wenn die Warteschlange endet.</string>
     <string name="settings_autoplay_similar_title">Ähnliche Titel automatisch abspielen</string>
-    <string name="settings_show_scrollbar_subtitle">Schnell durch lange Listen bewegen.</string>
-    <string name="settings_show_scrollbar_title">Bildlaufleiste anzeigen</string>
     <string name="settings_tap_bg_closes_subtitle">Außerhalb des Players tippen, um ihn zu schließen.</string>
     <string name="settings_tap_bg_closes_title">Tippen auf Hintergrund schließt Player</string>
     <string name="settings_theme_dark">Dunkles Design</string>
@@ -439,7 +445,6 @@
     <string name="settings_section_background">Hintergrund und Kopfhörer</string>
     <string name="settings_section_downloads">Downloads</string>
     <string name="settings_section_cache">Cache</string>
-    <string name="settings_section_home_style">Stil</string>
     <string name="settings_section_links">Links</string>
     <string name="settings_downloads_clear_title">Alle Downloads entfernen?</string>
     <string name="settings_downloads_clear_text">%1$d Titel (%2$s) werden von diesem Gerät gelöscht. Du kannst sie später erneut herunterladen.</string>
@@ -603,4 +608,14 @@
     <string name="playback_skipped_unavailable">„%1$s“ übersprungen: auf YouTube nicht verfügbar</string>
     <string name="onboarding_consent_crash_reports">Absturzberichte gehen an Firebase Crashlytics, damit Abstürze behoben werden. Sie enthalten keine persönlichen Daten, und du kannst sie unter Einstellungen › Datenschutz ausschalten.</string>
     <string name="library_recently_added">Zuletzt hinzugefügt</string>
+    <string name="settings_theme_vibrant">Lebendig</string>
+    <string name="settings_quick_theme_title">Schnelldesign</string>
+    <string name="settings_quick_theme_subtitle">Design, Stil, Kacheln, Tableiste und Player mit einem Tippen festlegen</string>
+    <string name="settings_quick_theme_melo">Melo</string>
+    <string name="settings_quick_theme_apple">Apple</string>
+    <string name="settings_quick_theme_google">Google</string>
+    <string name="settings_quick_theme_brutalism">Brutal</string>
+    <string name="settings_quick_theme_custom">Eigenes</string>
+    <string name="mini_player_connecting_device">Verbindung mit dem Gerät…</string>
+    <string name="mini_player_cd_cover">Cover von %1$s</string>
 </resources>

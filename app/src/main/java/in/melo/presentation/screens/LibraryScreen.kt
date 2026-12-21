@@ -415,6 +415,7 @@ fun LibraryScreen(model: MeloModel, navController: NavHostController, paddingVal
 
     // A playlist made from a folder picked here, as the import dialog does.
     val failedImport = stringResource(R.string.import_failed)
+    val folderPermissionDenied = stringResource(R.string.import_folder_permission)
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) scope.launch {
             try { navController.openMusic(ui, model.importFolder(uri)) }
@@ -424,7 +425,7 @@ fun LibraryScreen(model: MeloModel, navController: NavHostController, paddingVal
     }
     val folderPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) { model.refreshLocalTracks(); folderPicker.launch(null) }
-        else model.showMessage(context.getString(R.string.import_folder_permission))
+        else model.showMessage(folderPermissionDenied)
     }
 
     val spotifyName = stringResource(R.string.library_source_spotify)
@@ -460,6 +461,24 @@ fun LibraryScreen(model: MeloModel, navController: NavHostController, paddingVal
         modifier = Modifier
             .background(brush = gradientBrush),
         containerColor = `in`.melo.presentation.components.pageBackground(),
+        floatingActionButton = {
+            // Material 3: a new playlist is the Playlists tab's primary action, so it gets the FAB.
+            if (`in`.melo.ui.theme.isMaterialDesign() && section != null && currentTab == LibraryTabId.PLAYLISTS && selection == null) {
+                // It sits above the mini player only while one is showing.
+                val fabHasSong by model.ui.derivedHasSong.collectAsStateWithLifecycle()
+                androidx.compose.material3.FloatingActionButton(
+                    onClick = { creatingPlaylist = true },
+                    modifier = Modifier.padding(
+                        bottom = paddingValues.calculateBottomPadding() + if (fabHasSong) MiniPlayerHeight else 0.dp
+                    ),
+                ) {
+                    androidx.compose.material3.Icon(
+                        MeloIcons.Add,
+                        contentDescription = stringResource(R.string.library_cd_create_new_playlist),
+                    )
+                }
+            }
+        },
         topBar = {
             // No fill behind the header: the list starts below it, so nothing ever runs under it.
             Column {

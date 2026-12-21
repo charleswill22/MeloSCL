@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.components.onboarding
 
+import `in`.melo.ui.theme.MeloMotion
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -54,6 +55,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import `in`.melo.ui.theme.brutalBox
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -187,9 +189,9 @@ fun OnboardingHost(onShowLibrary: (Boolean) -> Unit) {
         label = "tourRingAlpha",
     )
     val scrimTarget = if (current.target != null) SPOT_SCRIM.alpha else PLAIN_SCRIM.alpha
-    val scrimAlpha by animateFloatAsState(scrimTarget, tween(260), label = "tourScrim")
+    val scrimAlpha by animateFloatAsState(scrimTarget, tween(MeloMotion.Standard), label = "tourScrim")
     val appear = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { appear.animateTo(1f, tween(320)) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, tween(MeloMotion.Emphasised)) }
     val centred = current.target == null
 
     Box(
@@ -237,8 +239,8 @@ fun OnboardingHost(onShowLibrary: (Boolean) -> Unit) {
             AnimatedContent(
                 targetState = current,
                 transitionSpec = {
-                    (fadeIn(tween(240, delayMillis = 60)) + scaleIn(tween(280), initialScale = 0.94f)) togetherWith
-                        fadeOut(tween(140)) using SizeTransform(clip = false)
+                    (fadeIn(tween(MeloMotion.Standard, delayMillis = 60)) + scaleIn(tween(MeloMotion.Emphasised), initialScale = 0.94f)) togetherWith
+                        fadeOut(tween(MeloMotion.Fast)) using SizeTransform(clip = false)
                 },
                 contentAlignment = Alignment.Center,
                 label = "onboardingCard",
@@ -378,6 +380,26 @@ private fun CardIcon(icon: androidx.compose.ui.graphics.vector.ImageVector) {
 private fun PrimaryButton(label: String, onClick: () -> Unit) {
     val primary = MaterialTheme.colorScheme.primary
     val ink = if (primary.luminance() > 0.5f) Color.Black else Color.White
+    if (`in`.melo.ui.theme.isBrutalDesign()) {
+        // Neo-Brutalism: the accent block with the ink border and the hard shadow it sinks into.
+        val fill = MaterialTheme.colorScheme.primaryContainer
+        val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(PRIMARY_BUTTON_HEIGHT)
+                .brutalBox(RoundedCornerShape(`in`.melo.ui.theme.BrutalTokens.Corner), fill, interactionSource = press)
+                .clickable(interactionSource = press, indication = null, role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = MeloTextSize.Title, fontWeight = FontWeight.Bold),
+                color = `in`.melo.ui.theme.brutalContentOn(fill),
+            )
+        }
+        return
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -433,20 +455,50 @@ private fun LookChoices(secondary: Color) {
     val context = LocalContext.current
     val store = remember(context) { SettingsStore.get(context) }
     val settings by store.settings.collectAsStateWithLifecycle()
-    val themes = listOf(AppSettings.THEME_SYSTEM, AppSettings.THEME_LIGHT, AppSettings.THEME_DARK)
+    // The choices the design picked above offers, as Settings has them.
+    val themes = `in`.melo.data.preferences.DesignSettings.themeModes(settings.designSystem)
     val styles = MeloSurfaceStyle.entries
+    val quickThemes = `in`.melo.data.preferences.QuickTheme.entries
 
-    LookHeading(stringResource(R.string.settings_app_theme_title), secondary, top = 18.dp)
+    // A Quick theme sets the design (Melo's glass, Google's Material, Neo-Brutalism) with the rest of
+    // the look in one tap: the only place here the other designs can be picked.
+    LookHeading(stringResource(R.string.settings_quick_theme_title), secondary, top = 18.dp)
     MeloSegmentedControl(
-        options = listOf(
-            stringResource(R.string.onboarding_theme_system),
-            stringResource(R.string.onboarding_theme_light),
-            stringResource(R.string.onboarding_theme_dark),
-        ),
-        selectedIndex = themes.indexOf(settings.themeMode),
+        options = quickThemes.map {
+            stringResource(
+                when (it) {
+                    `in`.melo.data.preferences.QuickTheme.MELO -> R.string.settings_quick_theme_melo
+                    `in`.melo.data.preferences.QuickTheme.APPLE -> R.string.settings_quick_theme_apple
+                    `in`.melo.data.preferences.QuickTheme.GOOGLE -> R.string.settings_quick_theme_google
+                    `in`.melo.data.preferences.QuickTheme.NEO_BRUTALISM -> R.string.settings_quick_theme_brutalism
+                },
+            )
+        },
+        // A look changed below past what a Quick theme sets selects none of them.
+        selectedIndex = quickThemes.indexOf(`in`.melo.data.preferences.QuickThemes.matching(settings)),
+        onSelect = { i -> store.update { `in`.melo.data.preferences.QuickThemes.apply(it, quickThemes[i]) } },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    LookHeading(stringResource(R.string.settings_app_theme_title), secondary, top = 14.dp)
+    MeloSegmentedControl(
+        options = themes.map {
+            stringResource(
+                when (it) {
+                    AppSettings.THEME_LIGHT -> R.string.onboarding_theme_light
+                    AppSettings.THEME_DARK -> R.string.onboarding_theme_dark
+                    AppSettings.THEME_VIBRANT -> R.string.settings_theme_vibrant
+                    else -> R.string.onboarding_theme_system
+                },
+            )
+        },
+        // A saved value no choice stands for marks none, as in the Quick theme row.
+        selectedIndex = themes.indexOf(`in`.melo.data.preferences.DesignSettings.shownThemeMode(settings.themeMode, settings.designSystem)),
         onSelect = { i -> store.update { it.copy(themeMode = themes[i]) } },
         modifier = Modifier.fillMaxWidth(),
     )
+    // Google and Neo-Brutalism draw solid surfaces whatever is saved, so the row is shown only
+    // where it changes something, as in Settings.
+    if (`in`.melo.data.preferences.DesignSettings.shows(`in`.melo.data.preferences.DesignOnlySetting.APP_STYLE, settings.designSystem)) {
     LookHeading(stringResource(R.string.settings_app_style_title), secondary, top = 14.dp)
     MeloSegmentedControl(
         options = styles.map {
@@ -462,6 +514,7 @@ private fun LookChoices(secondary: Color) {
         onSelect = { i -> store.update { it.copy(surfaceStyle = styles[i].key) } },
         modifier = Modifier.fillMaxWidth(),
     )
+    }
     Text(
         text = stringResource(R.string.onboarding_look_note),
         modifier = Modifier.padding(top = 10.dp),

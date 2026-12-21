@@ -34,6 +34,7 @@
     <string name="discord_tap_to_sign_in">Tippen, um dich mit Discord anzumelden</string>
     <string name="discord_got_it">Verstanden</string>
     <string name="discord_token_rejected">Discord hat diesen Token abgelehnt.</string>
+    <string name="discord_sign_in_expired">Discord akzeptiert diese Anmeldung nicht mehr, daher zeigt dein Profil nichts von Melo. Trenne die Verbindung und melde dich erneut an.</string>
     <string name="discord_status_dialog_message">Was dein Konto anzeigt, während die Präsenz aktiv ist.</string>
     <string name="discord_activity_dialog_message">Das Verb, das über der Karte angezeigt wird.</string>
     <string name="discord_activity_name_message">Was im Profil auf das Verb folgt. Leer lassen, um %1$s zu verwenden.</string>

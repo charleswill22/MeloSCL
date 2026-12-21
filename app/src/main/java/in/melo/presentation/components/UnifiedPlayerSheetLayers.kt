@@ -58,7 +58,6 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
     overallSheetTopCornerRadiusProvider: () -> Dp,
     infrequentPlayerState: StablePlayerState,
     isCastConnecting: Boolean,
-    isPreparingPlayback: Boolean,
     playerContentExpansionFraction: Animatable<Float, AnimationVector1D>,
     albumColorScheme: ColorScheme,
     bottomSheetOpenFraction: Float,
@@ -86,7 +85,8 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
             CompositionLocalProvider(
                 LocalMaterialTheme provides readyScheme
             ) {
-                val progressColor = progressTint(pageAccent())
+                // On Neo-Brutalism's yellow bar the progress line is the ink, the one colour that shows on it.
+                val progressColor = if (`in`.melo.ui.theme.isBrutalDesign()) `in`.melo.ui.theme.BrutalPalette.Ink else progressTint(pageAccent())
                 val miniPlayerZIndex by remember {
                     derivedStateOf {
                         if (playerContentExpansionFraction.value < 0.5f) 1f else 0f
@@ -141,7 +141,6 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                         isPlaying = infrequentPlayerState.isPlaying,
                         isBuffering = infrequentPlayerState.isBuffering,
                         isCastConnecting = isCastConnecting,
-                        isPreparingPlayback = isPreparingPlayback,
                         onPlayPause = { playerViewModel.playPause() },
                         onPrevious = { playerViewModel.previousSong() },
                         onNext = { playerViewModel.nextSong() },
@@ -156,7 +155,7 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
         if (shouldRenderFullPlayer) {
             val settings by playerViewModel.settings.collectAsStateWithLifecycle()
             CompositionLocalProvider(
-                LocalMaterialTheme provides if (settings.playerArtworkGradient) DarkColorScheme else albumColorScheme,
+                LocalMaterialTheme provides if (settings.playerArtworkGradient && !`in`.melo.ui.theme.isBrutalDesign()) DarkColorScheme else albumColorScheme,
             `in`.melo.presentation.components.player.LocalPlayerArtAccent provides
                 (`in`.melo.presentation.components.player.rememberMeshPalette(currentSong?.albumArtUriString).accent ?: albumColorScheme.primary),
             ) {
@@ -321,7 +320,7 @@ internal fun UnifiedPlayerPrewarmLayer(
         val currentPlaybackQueue by playerViewModel.queueFlow
             .collectAsStateWithLifecycle()
         CompositionLocalProvider(
-            LocalMaterialTheme provides if (settings.playerArtworkGradient) DarkColorScheme else albumColorScheme,
+            LocalMaterialTheme provides if (settings.playerArtworkGradient && !`in`.melo.ui.theme.isBrutalDesign()) DarkColorScheme else albumColorScheme,
             `in`.melo.presentation.components.player.LocalPlayerArtAccent provides
                 (`in`.melo.presentation.components.player.rememberMeshPalette(currentSong?.albumArtUriString).accent ?: albumColorScheme.primary),
         ) {

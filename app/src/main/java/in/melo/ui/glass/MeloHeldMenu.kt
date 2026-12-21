@@ -8,6 +8,8 @@
  */
 package `in`.melo.ui.glass
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import `in`.melo.ui.theme.MeloMotion
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -25,8 +27,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import `in`.melo.ui.theme.MeloLayout
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -75,12 +77,18 @@ fun MeloHeldMenu(
 ) {
     var open by remember { mutableStateOf(true) }
     val reduceMotion = LocalReducedMotion.current
+    // Google: an Android menu by the tile, which stays where it is on an undimmed page.
+    val material = `in`.melo.ui.theme.isMaterialDesign()
     val progress = remember { Animatable(0f) }
     val close: () -> Unit = { open = false }
     LaunchedEffect(open) {
         if (open) {
             // Under-damped on purpose: the small overshoot is the tile coming off the page.
-            progress.animateTo(1f, if (reduceMotion) tween(140, easing = LinearEasing) else spring(dampingRatio = 0.72f, stiffness = 420f))
+            progress.animateTo(1f, when {
+                reduceMotion -> tween(MeloMotion.Fast, easing = LinearEasing)
+                material -> tween(MeloMotion.Standard, easing = FastOutSlowInEasing)
+                else -> spring(dampingRatio = 0.72f, stiffness = 420f)
+            })
         } else {
             progress.animateTo(0f, tween(if (reduceMotion) 110 else 230, easing = FastOutSlowInEasing))
             onDismiss()
@@ -100,13 +108,14 @@ fun MeloHeldMenu(
                 context.getSystemService(android.view.WindowManager::class.java)?.isCrossWindowBlurEnabled == true
         }
         val solid = LocalMeloSurface.current.style == MeloSurfaceStyle.SOLID
-        PopupWindowEffects(canBlur && !solid, HeldBlur) { progress.value }
+        PopupWindowEffects(canBlur && !solid && !material, HeldBlur) { progress.value }
         val colors = meloMenuColors()
-        val scrim = menuScrimColor()
+        val scrim = if (material) androidx.compose.ui.graphics.Color.Transparent else menuScrimColor()
         val insets = WindowInsets.safeDrawing
         var overlayOffset by remember { mutableStateOf(Offset.Zero) }
-        val plateShape = RoundedCornerShape(20.dp)
-        val platePadding = 8.dp
+        val brutal = `in`.melo.ui.theme.isBrutalDesign()
+        val plateShape = if (brutal) RoundedCornerShape(`in`.melo.ui.theme.BrutalTokens.CornerLarge) else RoundedCornerShape(20.dp)
+        val platePadding = if (material) 0.dp else 8.dp
         Layout(
             modifier = Modifier
                 .fillMaxSize()
@@ -124,16 +133,21 @@ fun MeloHeldMenu(
                             onClick = close,
                         ),
                 )
-                // The held tile, on its plate.
+                // The held tile, on its plate. Under Google nothing lifts: this is an unseen
+                // target over the tile itself, so a tap on the tile still opens it.
                 Box(
-                    Modifier
-                        .then(if (reduceMotion || frost) Modifier else Modifier.shadow(20.dp, plateShape, clip = false))
+                    if (material) Modifier
+                        .pointerInput(Unit) {}
+                        .then(if (onPreviewClick != null) Modifier.clickable(enabled = open) { close(); onPreviewClick() } else Modifier)
+                    else Modifier
+                        // Neo-Brutalism's panel casts its own hard shadow; a soft one under it would blur it.
+                        .then(if (reduceMotion || frost || brutal) Modifier else Modifier.shadow(20.dp, plateShape, clip = false))
                         .pointerInput(Unit) {}
                         .meloPopupPanel(plateShape, frost, colors)
                         .then(if (onPreviewClick != null) Modifier.clickable(enabled = open) { close(); onPreviewClick() } else Modifier)
                         .padding(platePadding),
                 ) {
-                    held.image?.let { image ->
+                    if (!material) held.image?.let { image ->
                         Image(image, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
                     }
                 }
@@ -142,9 +156,9 @@ fun MeloHeldMenu(
                         Modifier
                             // Taps between rows land on the panel, not the scrim under it.
                             .pointerInput(Unit) {}
-                            .meloPopupPanel(MeloMenuShape, frost, colors)
+                            .meloPopupPanel(if (material) androidx.compose.material3.MenuDefaults.shape else MeloMenuShape, frost, colors)
                             .verticalScroll(rememberScrollState())
-                            .padding(vertical = 6.dp),
+                            .padding(vertical = if (material) 8.dp else 6.dp),
                         content = content,
                     )
                 }
@@ -165,22 +179,30 @@ fun MeloHeldMenu(
             val plateW = (itemBounds.width.roundToInt() + pad * 2).coerceAtLeast(1)
             val plateH = (itemBounds.height.roundToInt() + pad * 2).coerceAtLeast(1)
             val card = measurables[1].measure(Constraints.fixed(plateW, plateH))
-            val liftScale = ((width - margin * 2f) / plateW).coerceAtMost(1f)
+            val liftScale = if (material) 1f else ((width - margin * 2f) / plateW).coerceAtMost(1f)
             val visualW = plateW * liftScale
             val visualH = plateH * liftScale
 
             val menuWidth = (width - margin * 2).coerceAtMost(HeldMenuWidth.roundToPx()).coerceAtLeast(0)
-            val menuMaxHeight = (bottom - top - visualH.roundToInt() - gap).coerceAtLeast(0)
+            // Under Google the tile never climbs, so the menu may cover it when neither side has room.
+            val menuMaxHeight = (if (material) bottom - top else bottom - top - visualH.roundToInt() - gap).coerceAtLeast(0)
             val menu = measurables[2].measure(Constraints(minWidth = menuWidth, maxWidth = menuWidth, maxHeight = menuMaxHeight))
 
-            val visualLeft = (itemBounds.center.x - visualW / 2f)
-                .coerceIn(margin.toFloat(), (width - margin - visualW).coerceAtLeast(margin.toFloat()))
-            var visualTop = (itemBounds.center.y - visualH / 2f)
-                .coerceIn(top.toFloat(), (bottom - visualH).coerceAtLeast(top.toFloat()))
+            val visualLeft = if (material) itemBounds.center.x - visualW / 2f
+                else (itemBounds.center.x - visualW / 2f)
+                    .coerceIn(margin.toFloat(), (width - margin - visualW).coerceAtLeast(margin.toFloat()))
+            var visualTop = if (material) itemBounds.center.y - visualH / 2f
+                else (itemBounds.center.y - visualH / 2f)
+                    .coerceIn(top.toFloat(), (bottom - visualH).coerceAtLeast(top.toFloat()))
             val menuBelow: Boolean
+            var menuOverTile = false
             when {
                 visualTop + visualH + gap + menu.height <= bottom -> menuBelow = true
                 visualTop - gap - menu.height >= top -> menuBelow = false
+                material -> {
+                    menuBelow = true
+                    menuOverTile = true
+                }
                 else -> {
                     menuBelow = true
                     visualTop = (bottom - menu.height - gap - visualH).coerceAtLeast(top.toFloat())
@@ -191,7 +213,11 @@ fun MeloHeldMenu(
             val alignEnd = visualCenterX > width / 2f
             val menuX = (if (alignEnd) visualLeft + visualW - menuWidth else visualLeft).roundToInt()
                 .coerceIn(margin, (width - margin - menuWidth).coerceAtLeast(margin))
-            val menuY = if (menuBelow) (visualTop + visualH + gap).roundToInt() else (visualTop - gap - menu.height).roundToInt()
+            val menuY = when {
+                menuOverTile -> (bottom - menu.height).coerceAtLeast(top)
+                menuBelow -> (visualTop + visualH + gap).roundToInt()
+                else -> (visualTop - gap - menu.height).roundToInt()
+            }
             val cardX = (visualCenterX - plateW / 2f).roundToInt()
             val cardY = (visualCenterY - plateH / 2f).roundToInt()
             // How far the plate travels back to sit over what was held.
@@ -202,7 +228,9 @@ fun MeloHeldMenu(
                 backdrop.place(0, 0)
                 card.placeWithLayer(cardX, cardY) {
                     val p = progress.value
-                    if (reduceMotion) {
+                    if (material) {
+                        // Unseen: the page's own tile shows through.
+                    } else if (reduceMotion) {
                         scaleX = liftScale
                         scaleY = liftScale
                         alpha = p.coerceIn(0f, 1f)
@@ -221,7 +249,7 @@ fun MeloHeldMenu(
                     if (!reduceMotion) {
                         // Grows out of the corner nearest the tile, and travels with it.
                         transformOrigin = TransformOrigin(if (alignEnd) 1f else 0f, if (menuBelow) 0f else 1f)
-                        val scale = lerp(0.55f, 1f, p)
+                        val scale = lerp(if (material) 0.8f else 0.55f, 1f, p)
                         scaleX = scale
                         scaleY = scale
                         translationX = lerp(fromDx, 0f, p)

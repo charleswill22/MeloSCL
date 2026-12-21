@@ -11,6 +11,7 @@ package `in`.melo.data.youtube
 import `in`.melo.data.Music
 import `in`.melo.data.MusicKind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -47,5 +48,26 @@ class TrackMatcherTest {
         val candidate = track("Song", "Artist")
         val score = TrackMatcher.bestMatch(query, listOf(candidate), emptyList())?.second ?: 0.0
         assertTrue(score >= 0.55)
+    }
+
+    @Test fun anotherArtistsSongWithTheSameTitleAndLengthIsNoMatch() {
+        val query = MatchQuery("k", "MISS ME ?", "EMP1RE", 179_000)
+        val sameLength = track("Miss Me", "Mike d'Abo", durationMs = 179_000)
+        assertNull(TrackMatcher.bestMatch(query, listOf(sameLength), listOf(sameLength)))
+        val rewind = MatchQuery("k", "REWIND", "EMP1RE", 207_000)
+        assertNull(TrackMatcher.bestMatch(rewind, listOf(track("Rewind", "Someone Else", durationMs = 198_000)), emptyList()))
+    }
+
+    @Test fun theSameAlbumConfirmsARecordingWithAnUnexpectedCredit() {
+        val query = MatchQuery("k", "Song", "Studio Band", 200_000, "The Album")
+        val candidate = track("Song", "Lead Singer", album = "The Album")
+        assertTrue((TrackMatcher.bestMatch(query, listOf(candidate), emptyList())?.second ?: 0.0) >= 0.55)
+    }
+
+    @Test fun anArtistNameInAnotherScriptIsKeptWhenTheLengthMatches() {
+        val query = MatchQuery("k", "Song", "Jay Chou", 200_000)
+        val translated = track("Song", "周杰倫", durationMs = 201_000)
+        assertTrue((TrackMatcher.bestMatch(query, listOf(translated), emptyList())?.second ?: 0.0) >= 0.55)
+        assertNull(TrackMatcher.bestMatch(query, listOf(track("Song", "周杰倫", durationMs = 220_000)), emptyList()))
     }
 }

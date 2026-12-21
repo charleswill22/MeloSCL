@@ -10,6 +10,7 @@ package `in`.melo.playback
 
 import android.content.ComponentName
 import android.content.Context
+import `in`.melo.R
 import android.net.Uri
 import android.os.Bundle
 import androidx.core.content.ContextCompat
@@ -79,8 +80,29 @@ class SpotifyPlayer(context: Context, scope: CoroutineScope) : AutoCloseable {
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             if (events.contains(Player.EVENT_TIMELINE_CHANGED)) { queueChanged = true; adoptAutoLoad(player) }
+            if (events.contains(Player.EVENT_REPEAT_MODE_CHANGED) && player.repeatMode == Player.REPEAT_MODE_ALL) dropAutoplayTail(player)
             update(player)
         }
+    }
+    /**
+     * Repeat all starts the list over at its end, so the autoplay songs already added after it (autoplay
+     * adds them a few songs before the end) come out again. Left in, they played before the list came
+     * back round, as if Repeat all had not been pressed. Nothing changes while an autoplay song or a
+     * radio station plays: Repeat all then loops what is playing, and the user's own queue stays.
+     */
+    private fun dropAutoplayTail(player: Player) {
+        if (!hasRadioRecommendations) return
+        val radio = { id: String -> id in seenRadioRecommendationIds }
+        val current = player.currentMediaItem ?: return
+        if (radio(current.mediaId)) return
+        after = after.filterNot { radio(it.id) }
+        // Back to front, so the indexes still to be read do not move.
+        for (i in player.mediaItemCount - 1 downTo player.currentMediaItemIndex + 1) {
+            val item = player.getMediaItemAt(i)
+            if (!item.isQueued() && radio(item.mediaId)) player.removeMediaItem(i)
+        }
+        ShuffleMemory.original = ShuffleMemory.original?.filterNot { radio(it.id) }
+        queueChanged = true
     }
     /** The last list a car or another media browser started, once this player has taken it over. */
     private var adoptedAutoLoad: String? = null
@@ -130,9 +152,21 @@ class SpotifyPlayer(context: Context, scope: CoroutineScope) : AutoCloseable {
                     player.mediaItemCount == 0 -> restore(player)
                     else -> update(player)
                 }
-            } catch (_: Exception) { mutableState.value = mutableState.value.copy(buffering = false, error = "The player could not start.") }
+            } catch (_: Exception) { mutableState.value = mutableState.value.copy(buffering = false, error = appContext.getString(R.string.playback_error_start)) }
         }, ContextCompat.getMainExecutor(context))
-        scope.launch { while (true) { delay(300); controller?.let(::update) } }
+        // The position moves only while playing (or about to): then the state is read every 300 ms. Paused,
+        // the player's own events report every change, so the loop only looks once a second whether to start.
+        scope.launch {
+            while (true) {
+                val player = controller
+                if (player != null && PositionTicks.needed(player.isPlaying, player.playWhenReady, player.playbackState)) {
+                    update(player)
+                    delay(PositionTicks.PLAYING_MS)
+                } else {
+                    delay(PositionTicks.IDLE_MS)
+                }
+            }
+        }
     }
     /**
      * Loads the queue Melo was left at without preparing it, so nothing is fetched until Play is
@@ -145,9 +179,20 @@ class SpotifyPlayer(context: Context, scope: CoroutineScope) : AutoCloseable {
         val queued = snapshot.entries.map { it.queued }
         val (shown, earlier, later) = window(tracks, snapshot.index)
         before = earlier; after = later
+        // Autoplay songs stay autoplay songs: the heading and the refresh come back with them.
+        hasRadioRecommendations = snapshot.radio
+        seenRadioRecommendationIds.clear()
+        snapshot.entries.filter { it.radio }.mapTo(seenRadioRecommendationIds) { it.track.id }
+        savedRadio = snapshot.radio
         queueChanged = true
         val from = windowStart(snapshot.index)
         val items = shown.mapIndexed { i, track -> mediaItem(track, queued = queued[from + i]) }
+        // With shuffle on, the list's own order comes back too, so shuffle can still be turned off.
+        val playingId = tracks[snapshot.index].id
+        ShuffleMemory.original = if (ShuffleMemory.enabled) {
+            LastQueue.loadShuffleOrder(appContext)?.takeIf { order -> order.any { it.id == playingId } }
+        } else null
+        savedOriginal = ShuffleMemory.original
         player.setMediaItems(items, snapshot.index - from, snapshot.positionMs)
         update(player)
     }
@@ -406,8 +451,10 @@ class SpotifyPlayer(context: Context, scope: CoroutineScope) : AutoCloseable {
             }
             original != null -> {
                 ShuffleMemory.original = null
-                val position = original.indexOfFirst { it.id == items.getOrNull(current)?.id }
-                if (position >= 0) replaceAroundCurrent(player, original.take(position), original.drop(position + 1), queued)
+                // A radio track or one added since keeps playing; the list goes back to its order around it.
+                QueueOps.unshuffle(original, items, current, Music::id)?.let { (earlier, later) ->
+                    replaceAroundCurrent(player, earlier, later, queued)
+                }
             }
         }
         queueChanged = true
@@ -432,7 +479,7 @@ class SpotifyPlayer(context: Context, scope: CoroutineScope) : AutoCloseable {
         before = emptyList(); after = emptyList()
         hasRadioRecommendations = false
         seenRadioRecommendationIds.clear()
-        savedLists = null; savedCurrent = null
+        savedLists = null; savedCurrent = null; savedOriginal = null
         LastQueue.clear(appContext)
         controller?.stop(); controller?.clearMediaItems(); mutableState.value = Playback(shuffle = ShuffleMemory.enabled)
     }
@@ -451,22 +498,27 @@ class SpotifyPlayer(context: Context, scope: CoroutineScope) : AutoCloseable {
         player.pause()
         player.seekToDefaultPosition(index)
     } }
-    fun insert(index: Int, tracks: List<Music>) {
+    fun insert(index: Int, tracks: List<Music>, queued: Boolean = false) {
         val valid = tracks.filter(Music::isPlayableTrack)
         if (valid.isEmpty()) return
         controller?.let {
-            it.addMediaItems(index.coerceIn(0, it.mediaItemCount), valid.map(::mediaItem))
+            it.addMediaItems(index.coerceIn(0, it.mediaItemCount), valid.map { track -> mediaItem(track, queued = queued) })
             queueChanged = true; update(it)
         }
     }
     fun removeAt(index: Int) { controller?.let { player ->
+        // The queue may have changed since the screen read it; an old index would crash the player.
+        if (!QueueOps.validIndex(index, player.mediaItemCount)) return
         val id = player.getMediaItemAt(index).mediaId
         ShuffleMemory.original = ShuffleMemory.original?.let { list ->
             list.indexOfFirst { it.id == id }.let { found -> if (found < 0) list else list.take(found) + list.drop(found + 1) }
         }
         player.removeMediaItem(index); queueChanged = true; update(player)
     } }
-    fun move(from: Int, to: Int) { controller?.let { it.moveMediaItem(from, to); queueChanged = true; update(it) } }
+    fun move(from: Int, to: Int) { controller?.let {
+        if (!QueueOps.validMove(from, to, it.mediaItemCount)) return
+        it.moveMediaItem(from, to); queueChanged = true; update(it)
+    } }
     fun clearExceptCurrent() { controller?.let { player ->
         val current = player.currentMediaItemIndex
         if (current + 1 < player.mediaItemCount) player.removeMediaItems(current + 1, player.mediaItemCount)
@@ -494,8 +546,8 @@ class SpotifyPlayer(context: Context, scope: CoroutineScope) : AutoCloseable {
         val error = player.playerError?.let { failure ->
             generateSequence<Throwable>(failure) { it.cause }.take(12)
                 .firstOrNull { it is SpotifyFailure || it is `in`.melo.data.youtube.YouTubeFailure }?.message
-                ?: if (!`in`.melo.data.NetworkMonitor.online.value) "This track is not available offline."
-                else playbackErrorMessage(failure.errorCode)
+                ?: if (!`in`.melo.data.NetworkMonitor.online.value) appContext.getString(R.string.playback_error_offline)
+                else playbackErrorMessage(appContext, failure.errorCode)
         }
         mutableState.value = Playback(queue, index, player.isPlaying, player.playbackState == Player.STATE_BUFFERING,
             player.currentPosition.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(), duration.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
@@ -521,18 +573,29 @@ class SpotifyPlayer(context: Context, scope: CoroutineScope) : AutoCloseable {
     private var savedCurrent: String? = null
     private var savedPosition = -1L
     private var savedPlaying = false
+    /** Whether the queue last written plays on into autoplay songs. */
+    private var savedRadio = false
+    /** The shuffle order last written, so it is written only when it changes. */
+    private var savedOriginal: List<Music>? = null
     /** Writes the queue down when it or the current track changes, and the position every few seconds. */
     private fun remember(player: Player) {
         val current = player.currentMediaItem?.mediaId ?: return
         val lists = savedLists
-        if (lists == null || lists.first !== before || lists.second !== queue || lists.third !== after || current != savedCurrent) {
+        if (lists == null || lists.first !== before || lists.second !== queue || lists.third !== after || current != savedCurrent ||
+            hasRadioRecommendations != savedRadio) {
             savedLists = Triple(before, queue, after)
             savedCurrent = current
+            savedRadio = hasRadioRecommendations
             val window = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
-            val entries = before.map { LastQueue.Entry(it, false) } +
-                queue.mapIndexed { i, track -> LastQueue.Entry(track, window.getOrNull(i)?.isQueued() == true) } +
-                after.map { LastQueue.Entry(it, false) }
-            LastQueue.saveQueue(appContext, entries, before.size + player.currentMediaItemIndex)
+            fun radio(track: Music) = hasRadioRecommendations && track.id in seenRadioRecommendationIds
+            val entries = before.map { LastQueue.Entry(it, false, radio(it)) } +
+                queue.mapIndexed { i, track -> LastQueue.Entry(track, window.getOrNull(i)?.isQueued() == true, radio(track)) } +
+                after.map { LastQueue.Entry(it, false, radio(it)) }
+            LastQueue.saveQueue(appContext, entries, before.size + player.currentMediaItemIndex, hasRadioRecommendations)
+        }
+        if (savedOriginal !== ShuffleMemory.original) {
+            savedOriginal = ShuffleMemory.original
+            LastQueue.saveShuffleOrder(appContext, savedOriginal)
         }
         val position = player.currentPosition
         val playing = player.isPlaying
@@ -611,20 +674,23 @@ internal fun togglePlayback(player: Player) {
         player.play()
     }
 }
-internal fun playbackErrorMessage(code: Int): String = when (code) {
+/** The message for a playback failure, in the app's language. */
+internal fun playbackErrorMessage(context: Context, code: Int): String = context.getString(playbackErrorRes(code))
+
+internal fun playbackErrorRes(code: Int): Int = when (code) {
     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
-    PlaybackException.ERROR_CODE_TIMEOUT -> "The audio connection was interrupted. Check the network, then try again."
-    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "The audio stream could not be provided. Try again in a moment."
+    PlaybackException.ERROR_CODE_TIMEOUT -> R.string.playback_error_connection
+    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> R.string.playback_error_stream
     PlaybackException.ERROR_CODE_DRM_LICENSE_ACQUISITION_FAILED,
-    PlaybackException.ERROR_CODE_DRM_PROVISIONING_FAILED -> "Playback authorization could not be obtained. Try again."
-    PlaybackException.ERROR_CODE_DRM_DISALLOWED_OPERATION -> "Spotify does not allow this track to play in this session."
+    PlaybackException.ERROR_CODE_DRM_PROVISIONING_FAILED -> R.string.playback_error_authorization
+    PlaybackException.ERROR_CODE_DRM_DISALLOWED_OPERATION -> R.string.playback_error_not_allowed
     PlaybackException.ERROR_CODE_DRM_SYSTEM_ERROR,
     PlaybackException.ERROR_CODE_DRM_CONTENT_ERROR,
-    PlaybackException.ERROR_CODE_DECODING_FAILED -> "The received audio stream cannot be decoded. Try again or pick another track."
+    PlaybackException.ERROR_CODE_DECODING_FAILED -> R.string.playback_error_decoding
     PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
-    PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED -> "Audio output could not start. Check the audio device, then try again."
-    else -> "This track cannot be played. Try again or pick another track."
+    PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED -> R.string.playback_error_output
+    else -> R.string.playback_error_generic
 }
 private fun Music.isPlayableTrack(): Boolean = kind == MusicKind.Track &&
     (id.startsWith("spotify:track:") || id.startsWith(`in`.melo.data.youtube.YTM_TRACK_PREFIX) ||
@@ -675,8 +741,9 @@ internal object CarQueue {
         } else {
             val original = ShuffleMemory.original
             ShuffleMemory.original = null
-            val at = original?.indexOfFirst { it.id == parts.current.id } ?: -1
-            if (original != null && at >= 0) rebuild(context, player, parts, original.take(at), original.drop(at + 1))
+            if (original != null) QueueOps.unshuffle(original, everything, parts.earlier.size, Music::id)?.let { (earlier, later) ->
+                rebuild(context, player, parts, earlier, later)
+            }
         }
     }
 
@@ -729,7 +796,9 @@ internal object CarQueue {
  * is shuffled as the app would shuffle it, and only a window of it goes into the player.
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-internal fun autoQueue(context: Context, tracks: List<Music>, index: Int, reorder: Boolean = true): Pair<List<MediaItem>, Int> {
+internal fun autoQueue(
+    context: Context, tracks: List<Music>, index: Int, reorder: Boolean = true, shuffleOrder: List<Music>? = null,
+): Pair<List<MediaItem>, Int> {
     ShuffleMemory.load(context)
     val playable = tracks.filter(Music::isPlayableTrack)
     if (playable.isEmpty()) return emptyList<MediaItem>() to 0
@@ -741,7 +810,7 @@ internal fun autoQueue(context: Context, tracks: List<Music>, index: Int, reorde
     val to = (start + SpotifyPlayer.WINDOW_AHEAD + 1).coerceAtMost(ordered.size)
     val load = java.util.UUID.randomUUID().toString()
     AutoHandoff.put(AutoHandoff.Load(load, ordered.subList(0, from).toList(), ordered.subList(to, ordered.size).toList(),
-        playable.takeIf { shuffled }))
+        playable.takeIf { shuffled } ?: shuffleOrder))
     val ceiling = currentCeiling(context)
     return ordered.subList(from, to).map { mediaItem(it, false, ceiling, load) } to start - from
 }
@@ -753,7 +822,12 @@ internal fun autoQueue(context: Context, tracks: List<Music>, index: Int, reorde
 internal fun seedLastQueueIfEmpty(context: Context, player: Player): Boolean {
     if (player.mediaItemCount > 0) return false
     val snapshot = LastQueue.load(context) ?: return false
-    val (queue, start) = autoQueue(context, snapshot.entries.map { it.track }, snapshot.index, reorder = false)
+    ShuffleMemory.load(context)
+    val playingId = snapshot.entries[snapshot.index].track.id
+    // A shuffled queue keeps its list order, so shuffle can be turned off from the car too.
+    val order = if (ShuffleMemory.enabled) LastQueue.loadShuffleOrder(context)?.takeIf { o -> o.any { it.id == playingId } } else null
+    if (order != null) ShuffleMemory.original = order
+    val (queue, start) = autoQueue(context, snapshot.entries.map { it.track }, snapshot.index, reorder = false, shuffleOrder = order)
     if (queue.isEmpty()) return false
     player.playWhenReady = false
     player.setMediaItems(queue, start, snapshot.positionMs)

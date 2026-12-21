@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation
 
+import `in`.melo.ui.theme.MeloMotion
 import `in`.melo.presentation.components.MeloSnackbar
 import `in`.melo.presentation.components.ambientBlobs
 import `in`.melo.presentation.components.ambientTouchHold
@@ -171,19 +172,7 @@ fun MeloMain(model: MeloModel, pendingSharedLink: String? = null, onSharedLinkHa
     // The bar's tabs as chosen in the settings: their order, the ones switched off, and the
     // spoken-word tab as Audiobooks alone when podcasts are off.
     val commonNavItems = remember(settings.navTabOrder, settings.hiddenNavTabs, settings.podcastsEnabled, settings.audiobooksEnabled) {
-        settings.navBarTabs().map { tab ->
-            when (tab) {
-                AppSettings.TAB_EXPLORE -> BottomNavItem("Explore", R.string.nav_bar_explore, R.drawable.ic_explore_24, R.drawable.ic_explore_24, Screen.Explore)
-                AppSettings.TAB_SEARCH -> BottomNavItem("Search", R.string.nav_bar_search, R.drawable.rounded_search_24, R.drawable.rounded_search_24, Screen.Search)
-                AppSettings.TAB_LIBRARY -> BottomNavItem("Library", R.string.nav_bar_library, R.drawable.rounded_library_music_24, R.drawable.round_library_music_24, Screen.Library)
-                AppSettings.TAB_PODCASTS -> if (settings.podcastsEnabled) {
-                    BottomNavItem("Podcasts", R.string.nav_bar_podcasts, R.drawable.rounded_headphones_24, R.drawable.rounded_headphones_24, Screen.Podcasts)
-                } else {
-                    BottomNavItem("Audiobooks", R.string.audiobooks_title, R.drawable.rounded_headphones_24, R.drawable.rounded_headphones_24, Screen.Podcasts)
-                }
-                else -> BottomNavItem("Home", R.string.nav_bar_home, R.drawable.rounded_home_24, R.drawable.home_24_rounded_filled, Screen.Home)
-            }
-        }.toPersistentList()
+        navBarItems(settings)
     }
     SideEffect { `in`.melo.presentation.navigation.mainRootOrder = commonNavItems.map { it.screen.route } }
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -210,7 +199,9 @@ fun MeloMain(model: MeloModel, pendingSharedLink: String? = null, onSharedLinkHa
     }
 
     val playerConfig by playerViewModel.playerConfigSlice.collectAsStateWithLifecycle()
-    val navBarStyle = playerConfig.navBarStyle
+    // The Material design always draws Material's full-width navigation bar.
+    val materialDesign = `in`.melo.ui.theme.isMaterialDesign()
+    val navBarStyle = if (materialDesign) NavBarStyle.FULL_WIDTH else playerConfig.navBarStyle
     // A wide window keeps the player open in a pane at its side, the pages in a lane beside it.
     val window = `in`.melo.sharedui.adaptive.currentWindowLayout
     val sidePane = if (settings.sidePlayer) `in`.melo.sharedui.adaptive.sidePaneWidth(window) else null
@@ -244,7 +235,7 @@ fun MeloMain(model: MeloModel, pendingSharedLink: String? = null, onSharedLinkHa
     }
     val animatedBottomBarPadding by animateDpAsState(
         targetValue = if (navBarStyle == NavBarStyle.FULL_WIDTH) 0.dp else systemNavBarInset,
-        animationSpec = tween(400),
+        animationSpec = tween(MeloMotion.Slow),
         label = "BottomBarPadding"
     )
     val bottomBarPadding = animatedBottomBarPadding
@@ -254,7 +245,7 @@ fun MeloMain(model: MeloModel, pendingSharedLink: String? = null, onSharedLinkHa
     }
     val navBarVisibilityProgressState = animateFloatAsState(
         targetValue = if (shouldHideNavigationBar) 0f else 1f,
-        animationSpec = tween(durationMillis = 220, easing = LinearOutSlowInEasing),
+        animationSpec = tween(durationMillis = MeloMotion.Standard, easing = LinearOutSlowInEasing),
         label = "NavBarVisibilityProgress"
     )
     val navBarVisibilityProgress by navBarVisibilityProgressState
@@ -271,9 +262,10 @@ fun MeloMain(model: MeloModel, pendingSharedLink: String? = null, onSharedLinkHa
     LaunchedEffect(currentRoute) { navFoldRequested = false }
     // In landscape the bar keeps its tabs, narrowed to the start, and the mini player sits beside
     // it in the same row for as long as something is playing, rather than in a row of its own.
-    val navSplit = isLandscape && !shouldHideNavigationBar && playingSongId != null
+    // Material's navigation bar neither folds nor splits: the mini player rides above it.
+    val navSplit = isLandscape && !shouldHideNavigationBar && playingSongId != null && !materialDesign
     val navFolded = navSplit ||
-        (!isLandscape && !docked && navFoldRequested && settings.foldMiniPlayer && !shouldHideNavigationBar && playingSongId != null)
+        (!materialDesign && !isLandscape && !docked && navFoldRequested && settings.foldMiniPlayer && !shouldHideNavigationBar && playingSongId != null)
     val navFoldState = animateFloatAsState(
         targetValue = if (navFolded) 1f else 0f,
         animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.86f, stiffness = 420f),
@@ -357,7 +349,9 @@ fun MeloMain(model: MeloModel, pendingSharedLink: String? = null, onSharedLinkHa
     // The colour background: soft blobs in the playing song's colour (the colour of the chosen
     // app icon with nothing playing, first launch included) behind every page, inside the layer the glass bars sample,
     // so the bars pick the colour up too. The selected tab takes the same colour.
-    val ambientOn = settings.ambientBackground
+    // Material pages are plain Material surfaces, so the colour background stays off there.
+    // Neo-Brutalism is flat paper: no soft colour wash behind it either.
+    val ambientOn = settings.ambientBackground && !materialDesign && !`in`.melo.ui.theme.isBrutalDesign()
     val playingArt by remember {
         playerViewModel.stablePlayerState.map { it.currentSong?.albumArtUriString }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null)
@@ -368,16 +362,12 @@ fun MeloMain(model: MeloModel, pendingSharedLink: String? = null, onSharedLinkHa
     val ambientDark = `in`.melo.ui.theme.LocalMeloDarkTheme.current
     val nowPlayingTint = `in`.melo.ui.theme.rememberNowPlayingTint(playingArt, ambientDark)
     val ambientSongTint = nowPlayingTint.takeIf { ambientOn && playingArt != null }
-    val ambientArtColors = if (ambientSongTint != null) {
-        `in`.melo.presentation.components.player.rememberMeshPalette(playingArt).colors
-    } else null
+    val (songPrimary, songSecondary) = `in`.melo.presentation.components.rememberAmbientColours(ambientSongTint, playingArt)
     val appIconContext = androidx.compose.ui.platform.LocalContext.current
     val appIcon by remember(appIconContext) { `in`.melo.data.AppIcon.live(appIconContext) }.collectAsStateWithLifecycle()
     val activeIcon = appIcon ?: `in`.melo.data.AppIcon.Default
-    val ambientPrimary = ambientSongTint ?: activeIcon.ambient
-    val ambientSecondary = if (ambientSongTint != null && !ambientArtColors.isNullOrEmpty()) {
-        ambientArtColors[0]
-    } else activeIcon.ambientSecondary ?: `in`.melo.presentation.components.ambientCompanion(ambientPrimary)
+    val ambientPrimary = if (ambientSongTint != null) songPrimary else activeIcon.ambient
+    val ambientSecondary = if (ambientSongTint != null) songSecondary else (activeIcon.ambientSecondary ?: songSecondary)
     // The pages are hidden under the open player, so the blobs behind them hold still there.
     val playerCoversPages by remember {
         derivedStateOf { playerViewModel.playerContentExpansionFraction.value > 0.99f }
@@ -441,12 +431,12 @@ fun MeloMain(model: MeloModel, pendingSharedLink: String? = null, onSharedLinkHa
                 val navBarElevation = 0.dp
                 val animatedNavBarCornerRadius = animateDpAsState(
                     targetValue = floatingNavBarCornerRadius,
-                    animationSpec = tween(400),
+                    animationSpec = tween(MeloMotion.Slow),
                     label = "NavBarCornerRadius"
                 )
                 val animatedDefaultTopCornerRadius = animateDpAsState(
                     targetValue = if (showPlayerContentArea && !isMiniPlayerDismissing) 10.dp else floatingNavBarCornerRadius,
-                    animationSpec = tween(400),
+                    animationSpec = tween(MeloMotion.Slow),
                     label = "NavBarDefaultTopCornerRadius"
                 )
                 var componentHeightPx by remember { mutableStateOf(0) }
@@ -495,6 +485,7 @@ fun MeloMain(model: MeloModel, pendingSharedLink: String? = null, onSharedLinkHa
                                 val fraction = playerViewModel.playerContentExpansionFraction.value
                                 val safeFraction = fraction.coerceIn(0f, 1f)
                                 val topDp = when {
+                                    materialDesign -> 0.dp
                                     navBarStyle == NavBarStyle.DEFAULT -> animatedDefaultTopCornerRadius.value
                                     navBarStyle == NavBarStyle.FULL_WIDTH -> lerp(floatingNavBarCornerRadius, 26.dp, safeFraction)
                                     showPlayerContentArea -> if (fraction < 0.2f) {
@@ -508,7 +499,7 @@ fun MeloMain(model: MeloModel, pendingSharedLink: String? = null, onSharedLinkHa
                                     NavBarStyle.FULL_WIDTH -> 0.dp
                                     else -> animatedNavBarCornerRadius.value
                                 }
-                                shape = navBarShapeCache.get(this, topDp.toPx(), bottomDp.toPx(), useSmoothCorners)
+                                shape = navBarShapeCache.get(this, topDp.toPx(), bottomDp.toPx(), useSmoothCorners && !`in`.melo.ui.theme.MeloDesign.brutal)
                                 clip = true
                                 shadowElevation = navBarElevationPx
                             },
@@ -606,8 +597,8 @@ fun MeloMain(model: MeloModel, pendingSharedLink: String? = null, onSharedLinkHa
             if (!docked) {
             AnimatedVisibility(
                 visible = isExpandedOrExpanding,
-                enter = fadeIn(animationSpec = tween(durationMillis = 350)),
-                exit = fadeOut(animationSpec = tween(durationMillis = 350)),
+                enter = fadeIn(animationSpec = tween(durationMillis = MeloMotion.Emphasised)),
+                exit = fadeOut(animationSpec = tween(durationMillis = MeloMotion.Emphasised)),
                 modifier = Modifier.fillMaxSize()
             ) {
                 Box(
@@ -705,7 +696,7 @@ private fun SidePlayerPane(
 ) {
     val hasSong by remember {
         playerViewModel.stablePlayerState.map { it.currentSong != null }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = playerViewModel.stablePlayerState.value.currentSong != null)
+    }.collectAsStateWithLifecycle(initialValue = false)
     val fullScreen = fullScreenChosen && hasSong
     val laneWidth = windowWidth - paneWidth
     val reducedMotion = `in`.melo.presentation.utils.rememberReducedMotion()
@@ -850,6 +841,22 @@ private class BlurEffectCache {
     }
 }
 
+/** The tab bar's tabs as [settings] choose them: their order, the ones switched off, and the spoken-word tab as Audiobooks alone when podcasts are off. */
+internal fun navBarItems(settings: AppSettings): kotlinx.collections.immutable.ImmutableList<BottomNavItem> =
+    settings.navBarTabs().map { tab ->
+        when (tab) {
+            AppSettings.TAB_EXPLORE -> BottomNavItem("Explore", R.string.nav_bar_explore, R.drawable.ic_explore_24, R.drawable.ic_explore_24, Screen.Explore)
+            AppSettings.TAB_SEARCH -> BottomNavItem("Search", R.string.nav_bar_search, R.drawable.rounded_search_24, R.drawable.rounded_search_24, Screen.Search)
+            AppSettings.TAB_LIBRARY -> BottomNavItem("Library", R.string.nav_bar_library, R.drawable.rounded_library_music_24, R.drawable.round_library_music_24, Screen.Library)
+            AppSettings.TAB_PODCASTS -> if (settings.podcastsEnabled) {
+                BottomNavItem("Podcasts", R.string.nav_bar_podcasts, R.drawable.rounded_headphones_24, R.drawable.rounded_headphones_24, Screen.Podcasts)
+            } else {
+                BottomNavItem("Audiobooks", R.string.audiobooks_title, R.drawable.rounded_headphones_24, R.drawable.rounded_headphones_24, Screen.Podcasts)
+            }
+            else -> BottomNavItem("Home", R.string.nav_bar_home, R.drawable.rounded_home_24, R.drawable.home_24_rounded_filled, Screen.Home)
+        }
+    }.toPersistentList()
+
 /**
  * Returns a cached Shape instance for a quantized (top, bottom) radius pair.
  * Because the instance identity is stable while the radii don't move past a
@@ -896,7 +903,7 @@ private class NavBarShapeCache {
  * unchanged regardless of which delegate is active. The resulting Outline is
  * cached per (size, layoutDirection) so repeated draws are cheap.
  */
-private class DynamicSmoothCornerShape(
+internal class DynamicSmoothCornerShape(
     private val useSmoothCorners: Boolean,
     private val topRadius: androidx.compose.ui.unit.Dp,
     private val bottomRadius: androidx.compose.ui.unit.Dp

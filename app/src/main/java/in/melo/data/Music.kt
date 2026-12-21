@@ -32,6 +32,8 @@ data class Music(
     val ownerUsername: String? = null,
     /** When a device file arrived on the phone, in milliseconds; 0 when not known. */
     val addedAt: Long = 0,
+    /** A music video or a user's upload rather than the catalogue song: shown on search's Videos tab and marked there. */
+    val isVideo: Boolean = false,
 )
 
 /**

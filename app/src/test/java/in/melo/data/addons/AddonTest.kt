@@ -132,4 +132,34 @@ class AddonTest {
         assertEquals("https://h.example/a", AddonClient.normalizeBase("https://h.example/a/"))
         assertEquals("https://h.example/***", AddonClient.redact("https://h.example/a/secret/all/manifest.json"))
     }
+
+    @Test fun anotherLanguageOfTheSameSongIsAnotherRecording() {
+        val target = AddonMatcher.Target("Gee", "Girls' Generation", 205, "Girls' Generation")
+        val rows = listOf(
+            AddonTrack(id = "ja", title = "Gee (Japanese Ver.)", artist = "Girls' Generation", duration = 205.0),
+            AddonTrack(id = "ko", title = "Gee", artist = "Girls' Generation", duration = 205.0),
+        )
+        assertEquals(listOf("ko"), AddonMatcher.ranked(rows, target).map { it.id })
+        val japaneseAlbum = AddonTrack(id = "ja2", title = "Gee", artist = "Girls' Generation", album = "Girls' Generation (Japanese Edition)", duration = 205.0)
+        assertEquals(emptyList<String>(), AddonMatcher.ranked(listOf(japaneseAlbum), target).map { it.id })
+    }
+
+    @Test fun qualityNeverBeatsTheQueuedTracksOwnAlbumOrRuntime() {
+        val target = AddonMatcher.Target("Gee", "Girls' Generation", 205, "Girls' Generation")
+        val sameAlbumLossy = AddonTrack(id = "own", title = "Gee", artist = "Girls' Generation", album = "Girls' Generation", duration = 205.0, format = "mp3")
+        val otherAlbumLossless = AddonTrack(id = "other", title = "Gee", artist = "Girls' Generation", album = "Gee - Single", duration = 205.0, format = "flac", audioQuality = "LOSSLESS")
+        assertEquals(listOf("own"), AddonResolver.preferred(listOf(otherAlbumLossless, sameAlbumLossy), target, 5).map { it.id })
+
+        val noAlbum = AddonMatcher.Target("Gee", "Girls' Generation", 205)
+        val near = AddonTrack(id = "near", title = "Gee", artist = "Girls' Generation", duration = 204.0, format = "mp3")
+        val far = AddonTrack(id = "far", title = "Gee", artist = "Girls' Generation", duration = 209.0, format = "flac", audioQuality = "LOSSLESS")
+        assertEquals(listOf("near"), AddonResolver.preferred(listOf(far, near), noAlbum, 5).map { it.id })
+    }
+
+    @Test fun qualityStillPicksBetweenRowsOfTheSameRecording() {
+        val target = AddonMatcher.Target("Gee", "Girls' Generation", 205, "Girls' Generation")
+        val lossy = AddonTrack(id = "lossy", title = "Gee", artist = "Girls' Generation", album = "Girls' Generation", duration = 205.0, format = "mp3")
+        val lossless = AddonTrack(id = "flac", title = "Gee", artist = "Girls' Generation", album = "Girls' Generation", duration = 206.0, format = "flac", audioQuality = "LOSSLESS")
+        assertEquals("flac", AddonResolver.preferred(listOf(lossy, lossless), target, 5).first().id)
+    }
 }

@@ -1,5 +1,6 @@
 package `in`.melo.sharedui.components
 
+import androidx.compose.foundation.indication
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.InteractionSource
@@ -130,7 +131,16 @@ fun Modifier.pressWash(
     bleed: Dp = CARD_PRESS_BLEED,
     corner: Dp = CARD_PRESS_CORNER,
     color: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = PRESS_WASH_ALPHA),
+    /** The card's own shape, which the Material ripple stays inside; Melo's wash ignores it. */
+    shape: androidx.compose.ui.graphics.Shape? = null,
 ): Modifier {
+    // Material 3: the theme's ripple across the card itself, in the card's own shape (or the
+    // theme's medium shape when the card names none), so it never spills past a round card.
+    if (LocalRipplePress.current) {
+        return this
+            .clip(shape ?: MaterialTheme.shapes.medium)
+            .indication(interactionSource, androidx.compose.foundation.LocalIndication.current)
+    }
     val pressed by interactionSource.collectIsPressedAsState()
     val shown by animateFloatAsState(
         if (pressed) 1f else 0f,
@@ -153,3 +163,9 @@ fun Modifier.pressWash(
 const val PRESS_WASH_ALPHA = 0.12f
 const val PRESS_WASH_IN_MS = 90
 const val PRESS_WASH_OUT_MS = 240
+
+/**
+ * True under the Google theme's Material 3 design: presses that would draw Melo's wash draw the
+ * theme's ripple instead. Provided by the app's theme.
+ */
+val LocalRipplePress = androidx.compose.runtime.staticCompositionLocalOf { false }

@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.components
 
+import `in`.melo.ui.theme.MeloMotion
 import `in`.melo.presentation.icons.meloPainter
 import android.graphics.Bitmap
 import android.net.Uri
@@ -56,6 +57,7 @@ fun OptimizedAlbumArt(
     placeholderModel: Any? = null
 ) {
     val context = LocalContext.current
+    val artDescription = androidx.compose.ui.res.stringResource(R.string.common_album_art_for_title, title)
     val requestTargetSize = remember(targetSize) {
         safeAlbumArtTargetSize(targetSize)
     }
@@ -125,7 +127,7 @@ fun OptimizedAlbumArt(
     // This avoids recompositions on painter.state changes during scroll.
     SubcomposeAsyncImage(
         model = requestModel,
-        contentDescription = "Album art of $title",
+        contentDescription = artDescription,
         modifier = modifier,
         contentScale = ContentScale.Crop,
         onSuccess = { state ->
@@ -188,12 +190,13 @@ private fun renderDirectAlbumArt(
     title: String,
     modifier: Modifier
 ): Boolean {
+    val artDescription = androidx.compose.ui.res.stringResource(R.string.common_album_art_for_title, title)
     return when (model) {
         is ImageRequest -> renderDirectAlbumArt(model.data, title, modifier)
         is ImageVector -> {
             Image(
                 imageVector = model,
-                contentDescription = "Album art of $title",
+                contentDescription = artDescription,
                 contentScale = ContentScale.Crop,
                 modifier = modifier.fillMaxSize()
             )
@@ -202,7 +205,7 @@ private fun renderDirectAlbumArt(
         is Painter -> {
             Image(
                 painter = model,
-                contentDescription = "Album art of $title",
+                contentDescription = artDescription,
                 contentScale = ContentScale.Crop,
                 modifier = modifier.fillMaxSize()
             )
@@ -211,7 +214,7 @@ private fun renderDirectAlbumArt(
         is ImageBitmap -> {
             Image(
                 bitmap = model,
-                contentDescription = "Album art of $title",
+                contentDescription = artDescription,
                 contentScale = ContentScale.Crop,
                 modifier = modifier.fillMaxSize()
             )
@@ -220,7 +223,7 @@ private fun renderDirectAlbumArt(
         is Bitmap -> {
             Image(
                 bitmap = model.asImageBitmap(),
-                contentDescription = "Album art of $title",
+                contentDescription = artDescription,
                 contentScale = ContentScale.Crop,
                 modifier = modifier.fillMaxSize()
             )
@@ -306,7 +309,7 @@ internal fun albumArtMemoryCacheKey(model: Any?, targetSize: Size): String? {
 //    Crossfade(
 //        targetState = painter.state,
 //        modifier = imageContainerModifier,
-//        animationSpec = tween(durationMillis = 350),
+//        animationSpec = tween(durationMillis = MeloMotion.Emphasised),
 //        label = "AlbumArtCrossfade"
 //    ) { currentState ->
 //        when (currentState) {

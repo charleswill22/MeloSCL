@@ -9,6 +9,7 @@
 package `in`.melo.presentation.screens
 
 import `in`.melo.presentation.components.MeloTopBar
+import `in`.melo.presentation.navigation.navigateSafely
 import `in`.melo.presentation.components.MeloPullToRefreshBox
 import `in`.melo.ui.glass.MeloAlertDialog
 import `in`.melo.presentation.icons.MeloIcons
@@ -108,9 +109,14 @@ internal fun HistoryScreen(model: MeloModel, navController: NavHostController) {
                     )
                 },
                 actions = {
-                    if (local.isNotEmpty()) IconButton(onClick = { clearing = true }, modifier = Modifier.padding(end = 8.dp)) {
-                        Icon(MeloIcons.DeleteSweep, stringResource(R.string.history_clear))
-                    }
+                    `in`.melo.presentation.components.MeloIconButton(
+                        MeloIcons.ShowChart, stringResource(R.string.stats_title),
+                        onClick = { navController.navigateSafely(`in`.melo.presentation.navigation.Screen.ListeningStats.route) },
+                    )
+                    if (local.isNotEmpty()) `in`.melo.presentation.components.MeloIconButton(
+                        MeloIcons.DeleteSweep, stringResource(R.string.history_clear), onClick = { clearing = true },
+                        modifier = Modifier.padding(end = 8.dp),
+                    )
                 },
             )
         },

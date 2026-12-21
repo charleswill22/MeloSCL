@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.components.scoped
 
+import `in`.melo.ui.theme.MeloMotion
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -39,7 +40,6 @@ import `in`.melo.presentation.viewmodel.ColorSchemePair
 internal data class SheetThemeState(
     val albumColorScheme: ColorScheme,
     val miniPlayerScheme: ColorScheme,
-    val isPreparingPlayback: Boolean,
     val miniReadyAlpha: Float,
     val miniAppearScale: Float,
     val playerAreaBackground: Color
@@ -60,6 +60,26 @@ internal fun resolvePlayerSheetTargetScheme(
     }
 }
 
+/**
+ * The Neo-Brutalism player page: from the cover whenever the other designs would use the cover
+ * (the same choice as [resolvePlayerSheetTargetScheme], including keeping the last song's colours
+ * while the new cover loads), else the theme's own paper.
+ */
+internal fun brutalPlayerTargetScheme(
+    isAlbumArtTheme: Boolean,
+    hasAlbumArt: Boolean,
+    currentSongActiveScheme: ColorScheme?,
+    lastAlbumScheme: ColorScheme?,
+    isDarkTheme: Boolean,
+): ColorScheme {
+    val cover = when {
+        !isAlbumArtTheme || !hasAlbumArt -> null
+        else -> currentSongActiveScheme ?: lastAlbumScheme
+    }
+    return cover?.let { `in`.melo.ui.theme.brutalAlbumPlayerScheme(it, isDarkTheme) }
+        ?: `in`.melo.ui.theme.brutalPlayerScheme(isDarkTheme)
+}
+
 @Composable
 internal fun rememberSheetThemeState(
     activePlayerSchemePair: ColorSchemePair?,
@@ -67,7 +87,6 @@ internal fun rememberSheetThemeState(
     playerThemePreference: String,
     currentSong: Song?,
     themedAlbumArtUri: String?,
-    preparingSongId: String?,
     systemColorScheme: ColorScheme
 ): SheetThemeState {
     val isAlbumArtTheme = playerThemePreference == ThemePreference.ALBUM_ART
@@ -110,16 +129,30 @@ internal fun rememberSheetThemeState(
         }
     }
 
-    val isPreparingPlayback = remember(preparingSongId, currentSong?.id) {
-        preparingSongId != null && preparingSongId == currentSong?.id
-    }
 
     // Capture nullable var for smart-cast
     val lastAlbumSchemeSnapshot = lastAlbumScheme
 
     // Cross-song fallback is only valid while a new track with usable album art is still loading.
     // Tracks without art must resolve directly to the system scheme, otherwise previous colors stick.
-    val rawAlbumColorScheme = resolvePlayerSheetTargetScheme(
+    // Neo-Brutalism colours the player page from the cover too, with its own ink, borders and
+    // accents on it; with no cover (or the player theme not set to the artwork) it uses its own
+    // paper. The mini player stays the yellow bar.
+    val brutal = `in`.melo.ui.theme.isBrutalDesign()
+    // Neo-Brutalism builds a new scheme for the player each time it is asked, so it is built once
+    // per change of what it depends on. A new scheme on every recomposition would restart the
+    // colour animation below from the start on every frame: the player would keep the colours it
+    // had before a theme or design change, and recompose without end.
+    val brutalAlbumScheme = if (brutal) remember(isAlbumArtTheme, hasAlbumArt, currentSongActiveScheme, lastAlbumSchemeSnapshot, isDarkTheme) {
+        brutalPlayerTargetScheme(
+            isAlbumArtTheme = isAlbumArtTheme,
+            hasAlbumArt = hasAlbumArt,
+            currentSongActiveScheme = currentSongActiveScheme,
+            lastAlbumScheme = lastAlbumSchemeSnapshot,
+            isDarkTheme = isDarkTheme,
+        )
+    } else null
+    val rawAlbumColorScheme = brutalAlbumScheme ?: resolvePlayerSheetTargetScheme(
         isAlbumArtTheme = isAlbumArtTheme,
         hasAlbumArt = hasAlbumArt,
         currentSongActiveScheme = currentSongActiveScheme,
@@ -127,7 +160,8 @@ internal fun rememberSheetThemeState(
         systemColorScheme = systemColorScheme
     )
 
-    val rawMiniPlayerScheme = resolvePlayerSheetTargetScheme(
+    val brutalMiniScheme = remember { `in`.melo.ui.theme.brutalMiniPlayerScheme() }
+    val rawMiniPlayerScheme = if (brutal) brutalMiniScheme else resolvePlayerSheetTargetScheme(
         isAlbumArtTheme = isAlbumArtTheme,
         hasAlbumArt = hasAlbumArt,
         currentSongActiveScheme = currentSongActiveScheme,
@@ -150,14 +184,14 @@ internal fun rememberSheetThemeState(
         } else if (miniAppearProgress.value < 1f) {
             miniAppearProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = MeloMotion.Standard, easing = FastOutSlowInEasing)
             )
         }
     }
 
     val miniReadyAlpha = miniAppearProgress.value
     val miniAppearScale = lerp(0.985f, 1f, miniAppearProgress.value)
-    val playerAreaBackground = miniPlayerScheme.primaryContainer
+    val playerAreaBackground = if (brutal) albumColorScheme.primaryContainer else miniPlayerScheme.primaryContainer
 
     // NOTE: miniAlpha and effectivePlayerAreaElevation are no longer computed here.
     // They were driven by the expansion fraction via the Transition API, which
@@ -171,7 +205,6 @@ internal fun rememberSheetThemeState(
     return SheetThemeState(
         albumColorScheme = albumColorScheme,
         miniPlayerScheme = miniPlayerScheme,
-        isPreparingPlayback = isPreparingPlayback,
         miniReadyAlpha = miniReadyAlpha,
         miniAppearScale = miniAppearScale,
         playerAreaBackground = playerAreaBackground

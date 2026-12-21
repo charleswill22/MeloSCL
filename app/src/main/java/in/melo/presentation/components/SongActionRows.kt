@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import `in`.melo.R
 import `in`.melo.ui.theme.MeloLayout
+import `in`.melo.ui.theme.MeloTextSize
 import `in`.melo.ui.theme.artworkOutline
 
 /** True while the rows are drawn in a popover menu rather than on a sheet. */
@@ -109,7 +110,7 @@ private fun MenuRow(icon: ImageVector, label: String, value: String?, tint: Colo
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(`in`.melo.ui.theme.meloRounded(14.dp))
             .background(if (pressed) colors.pressed else Color.Transparent)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .heightIn(min = 44.dp)
@@ -123,7 +124,7 @@ private fun MenuRow(icon: ImageVector, label: String, value: String?, tint: Colo
         Text(
             text = label,
             color = (if (tint == null) colors.label else colors.label).copy(alpha = alpha),
-            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 21.sp, letterSpacing = (-0.3).sp),
+            style = if (`in`.melo.ui.theme.isMaterialDesign()) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyLarge.copy(fontSize = MeloTextSize.Title, lineHeight = 21.sp, letterSpacing = (-0.3).sp),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -156,7 +157,7 @@ internal fun RowScope.MenuQuickTile(icon: ImageVector, label: String, tint: Colo
         modifier = Modifier
             .weight(1f)
             .fillMaxHeight()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(`in`.melo.ui.theme.meloRounded(16.dp))
             .background(if (pressed) colors.pressed else Color.Transparent)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 8.dp),
@@ -165,7 +166,7 @@ internal fun RowScope.MenuQuickTile(icon: ImageVector, label: String, tint: Colo
     ) {
         Icon(icon, contentDescription = null, tint = (tint ?: colors.label).copy(alpha = alpha), modifier = Modifier.size(23.dp))
         Spacer(Modifier.height(6.dp))
-        Text(label, color = colors.label.copy(alpha = alpha), fontSize = 12.sp, lineHeight = 15.sp, fontWeight = MenuFontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, color = colors.label.copy(alpha = alpha), fontSize = `in`.melo.ui.theme.meloTextSize(12.sp, androidx.compose.material3.MaterialTheme.typography.labelMedium), lineHeight = `in`.melo.ui.theme.meloLineHeight(15.sp, androidx.compose.material3.MaterialTheme.typography.labelMedium), fontWeight = MenuFontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

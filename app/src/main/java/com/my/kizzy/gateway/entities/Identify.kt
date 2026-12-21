@@ -28,6 +28,8 @@ data class Identify(
             os: String = "Android",
             browser: String = "Discord Android",
             device: String = "Generic Android Device",
+            status: String = "online",
+            afk: Boolean = status != "dnd",
         ) = Identify(
             capabilities = 16381,
             compress = false,
@@ -38,10 +40,10 @@ data class Identify(
                 device = device,
             ),
             presence = Presence(
-                status = "online",
+                status = status,
                 since = 0,
                 activities = emptyList(),
-                afk = false,
+                afk = afk,
             ),
             token = this,
         )

@@ -78,7 +78,7 @@ internal fun UnifiedPlayerQueueLayer(
     onDismissQueue: () -> Unit,
     onSongInfoClick: (Song) -> Unit,
     onPlaySong: (Song, Int) -> Unit,
-    onRemoveSong: (String) -> Unit,
+    onRemoveSong: (String, Int) -> Unit,
     onReorder: (Int, Int) -> Unit,
     onToggleRepeat: () -> Unit,
     onToggleShuffle: () -> Unit,
@@ -129,7 +129,10 @@ internal fun UnifiedPlayerQueueLayer(
                 .height(screenHeight)
                 .graphicsLayer { alpha = queueShown() }
             val artwork = infrequentPlayerState.currentSong?.albumArtUriString
-            if (queueSettings.playerBackdropStyle == `in`.melo.data.preferences.AppSettings.BACKDROP_MESH) {
+            if (`in`.melo.ui.theme.isBrutalDesign()) {
+                // Neo-Brutalism's player is plain paper, so its queue is the same sheet of it.
+                Box(backdropModifier.background(albumColorScheme.primaryContainer))
+            } else if (queueSettings.playerBackdropStyle == `in`.melo.data.preferences.AppSettings.BACKDROP_MESH) {
                 `in`.melo.presentation.components.player.PlayerMeshBackdrop(artwork, backdropModifier)
             } else {
                 `in`.melo.presentation.components.player.PlayerArtworkBackdrop(artwork, backdropModifier)
@@ -368,7 +371,7 @@ internal fun UnifiedPlayerQueueAndSongInfoHost(
                 }
             }
             val onRemoveQueueSong = remember(playerViewModel) {
-                { id: String -> playerViewModel.removeSongFromQueue(id) }
+                { id: String, index: Int -> playerViewModel.removeSongFromQueue(id, index) }
             }
             val onReorderQueue = remember(playerViewModel) {
                 { from: Int, to: Int -> playerViewModel.reorderQueueItem(from, to) }

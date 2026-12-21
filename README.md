@@ -214,6 +214,7 @@ Bug reports, device testing, documentation and code are all welcome. Start with 
 ## Credits
 
 - [BitChord](https://github.com/kushagrasinghx/BitChord) — inspiration and adapted features, including the Listen Together server behind Melo Together (GPL v3).
+- [Dial](https://github.com/shteeeb/Dial) by shteeeb — adapted interface motion and themes: the press highlight, menus that grow out of their button, tile-to-page zoom, tab fade-through, light and dark crossfade, Quick Themes and the Vibrant theme (GPL v3).
 - Mornye — bit-perfect USB and AAudio exclusive output (LGPL v3), built on [libusb](https://libusb.info) (LGPL v2.1) and [Oboe](https://github.com/google/oboe) (Apache 2.0).
 - Orchard by SFG545 and AutoMix by David Finnegan — AutoMix's audio engine (AGPL v3), with [Beat This!](https://github.com/CPJKU/beat_this), [open-unmix](https://github.com/sigsep/open-unmix-pytorch), [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) and [ONNX Runtime](https://onnxruntime.ai).
 - [Resona](https://github.com/code-saksham-hash/Resona) — YouTube Music integration.

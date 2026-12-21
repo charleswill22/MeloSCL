@@ -84,6 +84,7 @@ internal object InnerTubeXResolver {
     fun init(context: Context) {
         if (prefs != null) return
         val app = context.applicationContext
+        CipherSolverGuard.init(app)
         synchronized(this) {
             if (prefs != null) return
             val webViewSupported by lazy { runCatching { CookieManager.getInstance() }.isSuccess }
@@ -109,9 +110,10 @@ internal object InnerTubeXResolver {
         warmup = scope.launch {
             delay(delayMs)
             val start = SystemClock.elapsedRealtime()
+            if (CipherSolverGuard.paused) return@launch
             runCatching {
                 applySession()
-                extractor.prewarm()
+                CipherSolverGuard.guarded { extractor.prewarm() }
             }.onFailure { if (it is CancellationException) throw it }
                 .onFailure { Log.w(TAG, "warm-up failed: ${it.javaClass.simpleName}") }
                 .onSuccess { debug("warmed in ${SystemClock.elapsedRealtime() - start}ms") }
@@ -239,6 +241,8 @@ internal object InnerTubeXResolver {
         uploaded: Boolean = false,
         premium: Boolean = false,
     ): Extracted? {
+        // The solver crashed the app twice in a day: tracks open through the other path for now.
+        if (CipherSolverGuard.paused) return null
         val key = "$videoId|$maxKbps|$uploaded|$premium"
         if (skipClients.isEmpty()) recent[key]?.let { (cached, until) ->
             if (System.currentTimeMillis() < until && minted.containsKey(cached.url)) return cached
@@ -247,7 +251,7 @@ internal object InnerTubeXResolver {
         applySession()
         // Premium's rung is ~256 kbps; a ceiling under that couldn't keep it.
         val premiumOpus = premium && maxKbps >= PREMIUM_OPUS_KBPS
-        val stream = extractor.extract(
+        val stream = CipherSolverGuard.guarded { extractor.extract(
             videoId = videoId,
             hints = ContentHints(isUploaded = true.takeIf { uploaded })
                 .withPremium(premiumOpus)
@@ -259,7 +263,7 @@ internal object InnerTubeXResolver {
                 else -> AudioQuality.AUTO
             },
             clientPlaybackNonce = generateClientPlaybackNonce(),
-        ) ?: return null
+        ) } ?: return null
         check(stream.sabrBootstrap == null) { "SABR is not supported by this playback engine" }
         val extracted = Extracted(
             videoId = videoId,

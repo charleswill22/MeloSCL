@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.components
 
+import `in`.melo.ui.theme.MeloMotion
 import `in`.melo.sharedui.components.longPressMenuClickable
 import `in`.melo.presentation.icons.MeloIcons
 import androidx.compose.animation.core.Spring
@@ -85,7 +86,7 @@ fun MeloListRow(
     )
     val selectionBorderWidth by animateDpAsState(
         targetValue = if (isSelected) 2.dp else 0.dp,
-        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 180),
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = MeloMotion.Fast),
         label = "listRowSelectionBorder",
     )
     val artworkShape: Shape = if (artist) MeloLayout.ArtistShape else MeloLayout.ArtworkShape

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The widget's play button under the Google design in dark mode: Material 3's baseline dark
+  primary container, used before Android 12. From Android 12 values-night-v31 takes the
+  wallpaper's own accent instead.
+-->
+<resources>
+    <color name="widget_material_container">#FF4F378B</color>
+    <color name="widget_material_on_container">#FFEADDFF</color>
+</resources>

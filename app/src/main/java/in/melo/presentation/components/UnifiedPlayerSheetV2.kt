@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.luminance
@@ -107,7 +108,6 @@ import kotlin.math.roundToInt
 
 private data class PlayerUiSheetSliceV2(
     val currentQueueSourceName: String = "",
-    val preparingSongId: String? = null
 )
 
 /**
@@ -164,13 +164,11 @@ fun UnifiedPlayerSheetV2(
             .map { state ->
                 PlayerUiSheetSliceV2(
                     currentQueueSourceName = state.currentQueueSourceName,
-                    preparingSongId = state.preparingSongId
                 )
             }
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = PlayerUiSheetSliceV2())
     val currentQueueSourceName = playerUiSheetSlice.currentQueueSourceName
-    val preparingSongId = playerUiSheetSlice.preparingSongId
 
     val sharedSheetState by playerViewModel.sheetState.collectAsStateWithLifecycle()
     val currentSheetContentState = if (docked) PlayerSheetState.EXPANDED else sharedSheetState
@@ -179,7 +177,8 @@ fun UnifiedPlayerSheetV2(
     val prewarmFullPlayer = rememberPrewarmFullPlayer(infrequentPlayerState.currentSong?.id)
 
     val playerConfig by playerViewModel.playerConfigSlice.collectAsStateWithLifecycle()
-    val navBarStyle = playerConfig.navBarStyle
+    // The Material design always draws the full-width navigation bar, as the main screen does.
+    val navBarStyle = if (`in`.melo.ui.theme.isMaterialDesign()) `in`.melo.data.preferences.NavBarStyle.FULL_WIDTH else playerConfig.navBarStyle
     val carouselStyle = playerConfig.carouselStyle
     val fullPlayerLoadingTweaks = playerConfig.fullPlayerLoadingTweaks
     val tapBackgroundClosesPlayer = playerConfig.tapBackgroundClosesPlayer
@@ -492,12 +491,10 @@ fun UnifiedPlayerSheetV2(
         playerThemePreference = playerThemePreference,
         currentSong = currentSong,
         themedAlbumArtUri = themedAlbumArtUri,
-        preparingSongId = preparingSongId,
         systemColorScheme = MaterialTheme.colorScheme
     )
     val albumColorScheme = sheetThemeState.albumColorScheme
     val miniPlayerScheme = sheetThemeState.miniPlayerScheme
-    val isPreparingPlayback = sheetThemeState.isPreparingPlayback
     val miniReadyAlpha = sheetThemeState.miniReadyAlpha
     val miniAppearScale = sheetThemeState.miniAppearScale
     val playerAreaBackground = sheetThemeState.playerAreaBackground
@@ -519,9 +516,13 @@ fun UnifiedPlayerSheetV2(
     val playerFullyOpen by remember(pillUntil) {
         derivedStateOf { playerFill(playerContentExpansionFraction.value) >= 1f }
     }
-    val visualCardShadowElevation by remember(showQueueSheet, miniReadyAlpha, isDragging) {
+    // Neo-Brutalism: the yellow card carries an ink outline and a hard offset shadow instead.
+    val brutalCard = `in`.melo.ui.theme.isBrutalDesign()
+    val brutalCardShadow = `in`.melo.ui.theme.brutalInk()
+    val visualCardShadowElevation by remember(showQueueSheet, miniReadyAlpha, isDragging, brutalCard) {
         derivedStateOf {
             if (
+                brutalCard ||
                 showQueueSheet ||
                 isDragging ||
                 playerContentExpansionFraction.isRunning ||
@@ -661,11 +662,22 @@ fun UnifiedPlayerSheetV2(
                                 val open = playerFill(playerContentExpansionFraction.value)
                                 val outline = sheetInteractionState.playerShadowShape
                                     .createOutline(size, layoutDirection, this)
+                                if (brutalCard && open < 1f && !isDragging) {
+                                    val offset = `in`.melo.ui.theme.BrutalTokens.Shadow.toPx()
+                                    translate(offset, offset) {
+                                        drawOutline(outline, brutalCardShadow, alpha = (1f - open) * miniReadyAlpha)
+                                    }
+                                }
                                 if (miniGlass) drawOutline(outline, playerAreaBackground, alpha = open)
                                 else drawOutline(outline, androidx.compose.ui.graphics.lerp(miniCardColor, playerAreaBackground, open))
                                 if (open < 1f) drawOutline(
-                                    outline, miniCardHairline, alpha = 1f - open,
-                                    style = androidx.compose.ui.graphics.drawscope.Stroke(`in`.melo.ui.theme.MeloLayout.Hairline.toPx()),
+                                    outline,
+                                    if (brutalCard) `in`.melo.ui.theme.BrutalPalette.Ink else miniCardHairline,
+                                    alpha = 1f - open,
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                        if (brutalCard) `in`.melo.ui.theme.BrutalTokens.Border.toPx()
+                                        else `in`.melo.ui.theme.MeloLayout.Hairline.toPx()
+                                    ),
                                 )
                             }
                             .clip(sheetInteractionState.playerShadowShape)
@@ -723,7 +735,6 @@ fun UnifiedPlayerSheetV2(
                             overallSheetTopCornerRadiusProvider = overallSheetTopCornerRadiusProvider,
                             infrequentPlayerState = infrequentPlayerState,
                             isCastConnecting = isCastConnecting,
-                            isPreparingPlayback = isPreparingPlayback,
                             playerContentExpansionFraction = playerContentExpansionFraction,
                             albumColorScheme = albumColorScheme,
                             bottomSheetOpenFraction = bottomSheetOpenFraction,

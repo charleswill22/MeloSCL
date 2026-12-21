@@ -91,7 +91,10 @@ internal fun AddonsSettings(model: MeloModel, navController: NavHostController) 
     var removing by remember { mutableStateOf<AddonConfig?>(null) }
     /** What the last check of each add-on found, until the page is left. */
     val checks = remember { mutableStateMapOf<String, String>() }
-    remember { Muzo.init(context) }
+    remember(context) {
+        Muzo.init(context)
+        true
+    }
     val muzo by Muzo.settings.collectAsStateWithLifecycle()
     var managingMuzo by remember { mutableStateOf(false) }
     var pickingMuzoQuality by remember { mutableStateOf(false) }

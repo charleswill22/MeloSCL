@@ -13,6 +13,8 @@
  */
 package `in`.melo.ui.glass
 
+import `in`.melo.ui.theme.brutalSurface
+import `in`.melo.ui.theme.MeloMotion
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -30,6 +32,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -188,6 +191,29 @@ fun MeloSwitch(
     @Suppress("UNUSED_PARAMETER") colors: SwitchColors? = null,
     interactionSource: MutableInteractionSource? = null,
 ) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        // Material 3's own switch, with the check mark in its thumb while on.
+        androidx.compose.material3.Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = modifier,
+            thumbContent = thumbContent ?: if (checked) ({
+                androidx.compose.material3.Icon(
+                    androidx.compose.material.icons.Icons.Rounded.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(androidx.compose.material3.SwitchDefaults.IconSize),
+                )
+            }) else null,
+            enabled = enabled,
+            colors = colors ?: androidx.compose.material3.SwitchDefaults.colors(),
+            interactionSource = interactionSource,
+        )
+        return
+    }
+    if (`in`.melo.ui.theme.isBrutalDesign()) {
+        BrutalSwitch(checked, onCheckedChange, modifier, enabled, interactionSource)
+        return
+    }
     val dark = controlsDark()
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -201,7 +227,7 @@ fun MeloSwitch(
         if (pressed) 1.18f else 1f, spring(dampingRatio = 0.7f, stiffness = 900f), label = "switchStretch",
     )
     val clarity by animateFloatAsState(
-        if (pressed) 0.55f else 1f, spring(dampingRatio = 0.8f, stiffness = 900f), label = "switchClarity",
+        if (pressed) 0.55f else 1f, MeloMotion.pressSpec(), label = "switchClarity",
     )
     val track by animateColorAsState(
         if (checked) film.accent(frostedOnTint(dark, density)) else film.track(frostedTrackTint(dark, density)), label = "switchTrack",
@@ -264,6 +290,76 @@ fun MeloSwitch(
     }
 }
 
+/**
+ * Neo-Brutalism's switch: a chunky pill outlined in ink, paper when off and lime when on, with a
+ * round paper knob outlined in ink that slides across on a small hard shadow.
+ */
+@Composable
+private fun BrutalSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier,
+    enabled: Boolean,
+    interactionSource: MutableInteractionSource?,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val interaction = interactionSource ?: remember { MutableInteractionSource() }
+    val reduced = `in`.melo.presentation.utils.LocalReducedMotion.current
+    val position by animateFloatAsState(
+        if (checked) 1f else 0f,
+        if (reduced) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(BrutalSwitchMillis),
+        label = "brutalSwitch",
+    )
+    val track by animateColorAsState(
+        if (checked) scheme.secondaryContainer else scheme.surfaceContainerHighest, label = "brutalSwitchTrack",
+    )
+    val haptics = LocalHapticFeedback.current
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(checked) {
+        if (settled) haptics.performHapticFeedback(if (checked) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+        settled = true
+    }
+    val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
+    Box(
+        modifier = modifier
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .then(
+                if (onCheckedChange != null) {
+                    Modifier.minimumInteractiveComponentSize().toggleable(
+                        value = checked,
+                        enabled = enabled,
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.Switch,
+                        onValueChange = onCheckedChange,
+                    )
+                } else Modifier,
+            )
+            .size(BrutalSwitchWidth, BrutalSwitchHeight)
+            .brutalSurface(CircleShape, track, scheme.outline, shadow = 0.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            Modifier
+                .graphicsLayer {
+                    val travel = (BrutalSwitchWidth - BrutalSwitchKnob - BrutalSwitchPadding * 2).toPx()
+                    val x = BrutalSwitchPadding.toPx() + travel * position
+                    translationX = if (ltr) x else -x
+                }
+                .size(BrutalSwitchKnob)
+                // One outlined disc, flat: an offset shadow this small, inside the track, read
+                // as a second ring behind the knob.
+                .brutalSurface(CircleShape, scheme.surfaceContainer, scheme.outline, shadow = 0.dp),
+        )
+    }
+}
+
+private val BrutalSwitchWidth = 54.dp
+private val BrutalSwitchHeight = 30.dp
+private val BrutalSwitchKnob = 22.dp
+private val BrutalSwitchPadding = 4.dp
+private const val BrutalSwitchMillis = 160
+
 private val SwitchTrackWidth = 64.dp
 private val SwitchTrackHeight = 28.dp
 private val SwitchThumbWidth = 40.dp
@@ -295,17 +391,36 @@ fun MeloSlider(
     activeColor: Color = MaterialTheme.colorScheme.primary,
     interactionSource: MutableInteractionSource? = null,
 ) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        // Material 3's own slider: the track, the bar handle and its value steps.
+        androidx.compose.material3.Slider(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier,
+            enabled = enabled,
+            valueRange = valueRange,
+            steps = steps,
+            onValueChangeFinished = onValueChangeFinished,
+            colors = colors ?: androidx.compose.material3.SliderDefaults.colors(
+                thumbColor = activeColor,
+                activeTrackColor = activeColor,
+            ),
+            interactionSource = interactionSource ?: remember { MutableInteractionSource() },
+        )
+        return
+    }
     val dark = controlsDark()
     val density = frostedDensity()
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val dragged by interaction.collectIsDraggedAsState()
     val held = pressed || dragged
+    val brutal = `in`.melo.ui.theme.isBrutalDesign()
     val swell by animateFloatAsState(
         if (held) 1.22f else 1f, spring(dampingRatio = 0.6f, stiffness = 800f), label = "sliderSwell",
     )
     val clarity by animateFloatAsState(
-        if (held) 0.6f else 1f, spring(dampingRatio = 0.8f, stiffness = 900f), label = "sliderClarity",
+        if (held) 0.6f else 1f, MeloMotion.pressSpec(), label = "sliderClarity",
     )
     val film = controlFilm(dark)
     val emptyTint = film.track(frostedTrackTint(dark, density))
@@ -339,6 +454,31 @@ fun MeloSlider(
         onValueChangeFinished = onValueChangeFinished,
         interactionSource = interaction,
         thumb = { _: SliderState ->
+            if (brutal) {
+                // Neo-Brutalism: a round paper knob outlined in ink on a small hard shadow.
+                Box(
+                    Modifier
+                        .size(SliderThumbWidth, SliderThumbHeight),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .size(SliderThumbHeight)
+                            .graphicsLayer {
+                                scaleX = swell
+                                scaleY = swell
+                                alpha = if (enabled) 1f else 0.6f
+                            }
+                            .brutalSurface(
+                                CircleShape,
+                                MaterialTheme.colorScheme.surfaceContainer,
+                                MaterialTheme.colorScheme.outline,
+                                shadow = `in`.melo.ui.theme.BrutalTokens.ShadowSmall,
+                            ),
+                    )
+                }
+                return@Slider
+            }
             Box(
                 Modifier
                     .size(SliderThumbWidth, SliderThumbHeight)
@@ -356,7 +496,10 @@ fun MeloSlider(
                     .border(EDGE, film.thumbRim, CircleShape),
             )
         },
-        track = { _: SliderState -> ThinTrack({ fraction }, fill, emptyTint, rim, film.trackSheen) },
+        track = { _: SliderState ->
+            if (brutal) BrutalTrack({ fraction }, fill)
+            else ThinTrack({ fraction }, fill, emptyTint, rim, film.trackSheen)
+        },
     )
 }
 
@@ -384,6 +527,27 @@ private fun ThinTrack(fraction: () -> Float, fill: Color, empty: Color, rim: Col
             .border(EDGE, rim, CircleShape),
     )
 }
+
+/** Neo-Brutalism's slider track: a pill outlined in ink, filled with the accent up to the value. */
+@Composable
+private fun BrutalTrack(fraction: () -> Float, fill: Color) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(BrutalTrackHeight)
+            .brutalSurface(CircleShape, scheme.surfaceContainerHighest, scheme.outline, shadow = 0.dp)
+            .drawBehind {
+                val width = size.width * fraction()
+                if (width > 0f) {
+                    val rtl = layoutDirection == LayoutDirection.Rtl
+                    drawRect(fill, topLeft = Offset(if (rtl) size.width - width else 0f, 0f), size = Size(width, size.height))
+                }
+            },
+    )
+}
+
+private val BrutalTrackHeight = 10.dp
 
 private val SliderTrackHeight = 5.dp
 private val SliderThumbWidth = 34.dp

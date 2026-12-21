@@ -1025,6 +1025,8 @@ class CrossfadeController(
     private fun warmSkipTarget() {
         if (phase != Phase.IDLE) return
         if (versionSwapActive() || !skipWarmEnabled()) {
+            // Switched off while a song waited: the standby lets go of it, and of its audio track.
+            if (skipWarmIndex != C.INDEX_UNSET && !versionSwapActive()) standby().stop()
             clearSkipWarm()
             return
         }

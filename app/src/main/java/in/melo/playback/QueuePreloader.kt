@@ -15,6 +15,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.common.util.StuckPlayerException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheDataSource
@@ -110,6 +111,9 @@ internal class QueuePreloader(
                 val items = if (current in 0 until player.mediaItemCount) {
                     preloadRange(current, player.mediaItemCount, s.preloadTracks).map { player.getMediaItemAt(it) }
                 } else emptyList()
+                // Read ahead here or by AutoMix's analysis, a coming track is listed in the cache by name.
+                val coming = items.drop(1).map(::musicOf).filterNot(Music::isLocalTrack)
+                withContext(Dispatchers.IO) { coming.forEach(index::describeIfUnnamed) }
                 fillYouTube(items.drop(1).filter { YouTubeUris.isYouTube(it.localConfiguration?.uri) }.take(MAX_YOUTUBE_AHEAD), s)
                 fillSoundCloud(items.drop(1).filter { `in`.melo.data.soundcloud.SoundCloudUris.parseTrackId(it.localConfiguration?.uri) != null }.take(MAX_YOUTUBE_AHEAD), s)
                 withContext(Dispatchers.IO) { index.flush() }
@@ -218,14 +222,22 @@ internal class PlaybackRecovery(
 
     // READY alone does not reset the count: a track that fails after its clear lead-in becomes READY
     // again at every retry, and would otherwise stop and restart forever.
-    override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) { attempts = 0 }
+    override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) { attempts = 0; stuckReopens = 0 }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying) skippedInARow = 0 }
 
     override fun onPlayerError(error: PlaybackException) {
         retry?.cancel()
+        // A player that stopped making progress was not refused: it is opened again where it
+        // stopped, apart from the network retries, and never handed to another source for it.
+        stuckRecovery(error, stuckReopens)?.let { action -> if (player.playWhenReady) { recoverStuck(action); return } }
         if (player.playWhenReady && rescueElsewhere(error)) return
         permanentYouTubeFailure(error)?.let { failure -> if (player.playWhenReady) { skipUnplayable(failure); return } }
+        // A file that has gone is not a network fault: waiting and asking again cannot bring it back.
+        if (player.playWhenReady && isMissingLocalFile(error.errorCode, player.currentMediaItem?.localConfiguration?.uri?.scheme)) {
+            skipMissingFile()
+            return
+        }
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastFailureAt > STABLE_PLAYBACK_MS) attempts = 0
         lastFailureAt = now
@@ -248,6 +260,24 @@ internal class PlaybackRecovery(
     }
 
     private var skippedInARow = 0
+    private var stuckReopens = 0
+
+    private fun recoverStuck(action: StuckRecovery) {
+        val index = player.currentMediaItemIndex
+        val position = player.currentPosition
+        `in`.melo.data.diagnostics.DiagnosticLog.record("stuck", "${action.name.lowercase()} at ${position / 1000}s")
+        if (action == StuckRecovery.Reopen) stuckReopens++
+        retry = scope.launch {
+            delay(RETRY_STEP_MS)
+            if (player.currentMediaItemIndex != index || player.playerError == null || !player.playWhenReady) return@launch
+            when (action) {
+                StuckRecovery.Reopen -> player.seekTo(index, position)
+                // Past its own end, or stuck again at every reopening: the next track plays instead.
+                StuckRecovery.Next -> if (player.hasNextMediaItem()) player.seekToNextMediaItem() else return@launch
+            }
+            player.prepare()
+        }
+    }
 
     /**
      * Asks every other source for a track YouTube Music would not play, once per queue item:
@@ -289,6 +319,19 @@ internal class PlaybackRecovery(
             delay(SKIP_SETTLE_MS)
             if (player.currentMediaItemIndex != index || player.playerError == null) return@launch
             PlaybackSkips.announce(skip)
+            if (++skippedInARow > MAX_SKIPS_IN_A_ROW || !player.hasNextMediaItem()) return@launch
+            player.seekToNextMediaItem()
+            player.prepare()
+        }
+    }
+
+    /** Moves past a local track whose file is gone, so the queue carries on instead of stopping on it. */
+    private fun skipMissingFile() {
+        val index = player.currentMediaItemIndex
+        `in`.melo.data.diagnostics.DiagnosticLog.record("skip", "reason=missing_file")
+        retry = scope.launch {
+            delay(SKIP_SETTLE_MS)
+            if (player.currentMediaItemIndex != index || player.playerError == null) return@launch
             if (++skippedInARow > MAX_SKIPS_IN_A_ROW || !player.hasNextMediaItem()) return@launch
             player.seekToNextMediaItem()
             player.prepare()
@@ -375,3 +418,31 @@ internal fun musicOf(item: MediaItem) = Music(item.mediaId, item.mediaMetadata.t
 /** The queue length never expands the prefetch window beyond twenty following tracks. */
 internal fun preloadRange(current: Int, count: Int, following: Int): IntRange =
     if (current !in 0 until count) IntRange.EMPTY else current..minOf(current + following.coerceIn(0, 20), count - 1)
+
+/** What [PlaybackRecovery] does about a player that stopped because it stopped making progress. */
+internal enum class StuckRecovery { Reopen, Next }
+
+/** How often a stuck track is opened again at the same place before the next one plays instead. */
+internal const val MAX_STUCK_REOPENS = 3
+
+/**
+ * The way back from [error] when the player gave up because playback stopped advancing, or null
+ * for any other error. A track still playing past its own length has ended; any other stall is
+ * opened again where it stopped, [MAX_STUCK_REOPENS] times, then moves on. A player held back on
+ * purpose (by an unsuitable output, say) is left alone.
+ */
+@UnstableApi
+internal fun stuckRecovery(error: PlaybackException, reopened: Int): StuckRecovery? {
+    val stuck = generateSequence<Throwable>(error) { it.cause }.take(8)
+        .filterIsInstance<StuckPlayerException>().firstOrNull() ?: return null
+    return when {
+        stuck.stuckType == StuckPlayerException.STUCK_SUPPRESSED -> null
+        stuck.stuckType == StuckPlayerException.STUCK_PLAYING_NOT_ENDING -> StuckRecovery.Next
+        reopened < MAX_STUCK_REOPENS -> StuckRecovery.Reopen
+        else -> StuckRecovery.Next
+    }
+}
+
+/** Whether [errorCode] on an item with this address [scheme] means a local file that is no longer there. */
+internal fun isMissingLocalFile(errorCode: Int, scheme: String?): Boolean =
+    errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND && (scheme == "content" || scheme == "file")

@@ -19,6 +19,7 @@
  */
 package `in`.melo.ui.glass
 
+import `in`.melo.ui.theme.brutalSticker
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -529,6 +530,11 @@ internal fun FlatSelectionPill(
     modifier: Modifier,
 ) {
     val shape = remember { RoundedCornerShape(percent = 50) }
+    if (`in`.melo.ui.theme.isBrutalDesign()) {
+        // Neo-Brutalism: an outlined sticker, no shadow, so the bar stays calm.
+        Box(modifier.brutalSticker(shape, color))
+        return
+    }
     Box(modifier.background(color, shape))
 }
 

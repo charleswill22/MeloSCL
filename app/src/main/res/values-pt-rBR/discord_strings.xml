@@ -34,6 +34,7 @@
     <string name="discord_tap_to_sign_in">Toque para entrar com o Discord</string>
     <string name="discord_got_it">Entendi</string>
     <string name="discord_token_rejected">O Discord rejeitou esse token.</string>
+    <string name="discord_sign_in_expired">O Discord não aceita mais este login, então seu perfil não mostra nada do Melo. Desconecte e entre novamente.</string>
     <string name="discord_status_dialog_message">O que sua conta exibe enquanto a presença está ativa.</string>
     <string name="discord_activity_dialog_message">O verbo exibido acima do cartão.</string>
     <string name="discord_activity_name_message">O que vem após o verbo no perfil. Deixe vazio para usar %1$s.</string>

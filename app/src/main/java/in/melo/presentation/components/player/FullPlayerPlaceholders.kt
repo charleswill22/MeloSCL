@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.components.player
 
+import `in`.melo.ui.theme.MeloMotion
 import `in`.melo.presentation.icons.meloPainter
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -164,18 +165,18 @@ internal fun DelayedContent(
     val contentBlendAlpha by animateFloatAsState(
         targetValue = if (isDelayGateOpen) 1f else 0f,
         animationSpec = if (isDelayGateOpen) {
-            tween(durationMillis = 260, easing = FastOutSlowInEasing)
+            tween(durationMillis = MeloMotion.Standard, easing = FastOutSlowInEasing)
         } else {
-            tween(durationMillis = 140, easing = FastOutSlowInEasing)
+            tween(durationMillis = MeloMotion.Fast, easing = FastOutSlowInEasing)
         },
         label = "DelayedContentBlendAlpha"
     )
     val placeholderBlendAlpha by animateFloatAsState(
         targetValue = if (isDelayGateOpen) 0f else 1f,
         animationSpec = if (isDelayGateOpen) {
-            tween(durationMillis = 360, easing = FastOutSlowInEasing)
+            tween(durationMillis = MeloMotion.Emphasised, easing = FastOutSlowInEasing)
         } else {
-            tween(durationMillis = 140, easing = FastOutSlowInEasing)
+            tween(durationMillis = MeloMotion.Fast, easing = FastOutSlowInEasing)
         },
         label = "DelayedPlaceholderBlendAlpha"
     )
@@ -448,7 +449,7 @@ internal fun ControlsPlaceholder(color: Color, onColor: Color) {
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
-                    shape = AbsoluteSmoothCornerShape(
+                    shape = (if (`in`.melo.ui.theme.MeloDesign.material) `in`.melo.ui.theme.materialCornerShape(rowCorners) else `in`.melo.ui.theme.meloSquircle(
                         cornerRadiusTL = rowCorners,
                         smoothnessAsPercentTR = 60,
                         cornerRadiusBL = rowCorners,
@@ -457,7 +458,7 @@ internal fun ControlsPlaceholder(color: Color, onColor: Color) {
                         smoothnessAsPercentBL = 60,
                         cornerRadiusBR = rowCorners,
                         smoothnessAsPercentBR = 60
-                    ),
+                    )),
                     color = color,
                 ) {}
                 PlaceholderBox(

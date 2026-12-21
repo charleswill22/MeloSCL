@@ -169,6 +169,12 @@ class MediaWidgetPill : AppWidgetProvider() {
                 R.id.widget_toggle,
                 context.getString(if (snapshot.isPlaying) R.string.widget_pause else R.string.widget_play),
             )
+            val material = WidgetDesign.material(context)
+            if (material) {
+                // Google: Material You's filled play button in the wallpaper's accent.
+                views.setInt(R.id.widget_toggle, "setBackgroundResource", R.drawable.widget_toggle_material)
+                WidgetDesign.tintOnContainer(context, views, R.id.widget_toggle)
+            }
             // Hidden rather than greyed, like the player's: the spacers either
             // side of the transport share the room out evenly without it.
             views.setViewVisibility(R.id.widget_like, if (snapshot.canLike) View.VISIBLE else View.GONE)
@@ -183,8 +189,15 @@ class MediaWidgetPill : AppWidgetProvider() {
             views.setInt(
                 R.id.widget_shuffle,
                 "setBackgroundResource",
-                if (snapshot.shuffleEnabled) R.drawable.widget_toggle_on else R.drawable.widget_transport_button,
+                when {
+                    !snapshot.shuffleEnabled -> R.drawable.widget_transport_button
+                    material -> R.drawable.widget_toggle_on_material
+                    else -> R.drawable.widget_toggle_on
+                },
             )
+            if (material && snapshot.shuffleEnabled) {
+                WidgetDesign.tintOnContainer(context, views, R.id.widget_shuffle)
+            }
             views.setContentDescription(
                 R.id.widget_shuffle,
                 context.getString(if (snapshot.shuffleEnabled) R.string.widget_shuffle_on else R.string.widget_shuffle_off),

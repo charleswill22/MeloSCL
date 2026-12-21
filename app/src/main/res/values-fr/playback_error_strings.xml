@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shown when a track fails to play. -->
+    <string name="playback_error_connection">La connexion audio a été interrompue. Vérifiez le réseau, puis réessayez.</string>
+    <string name="playback_error_stream">Le flux audio n’a pas pu être fourni. Réessayez dans un instant.</string>
+    <string name="playback_error_authorization">L’autorisation de lecture n’a pas pu être obtenue. Réessayez.</string>
+    <string name="playback_error_not_allowed">Spotify n’autorise pas la lecture de ce titre dans cette session.</string>
+    <string name="playback_error_decoding">Le flux audio reçu ne peut pas être décodé. Réessayez ou choisissez un autre titre.</string>
+    <string name="playback_error_output">La sortie audio n’a pas pu démarrer. Vérifiez l’appareil audio, puis réessayez.</string>
+    <string name="playback_error_generic">Ce titre ne peut pas être lu. Réessayez ou choisissez un autre titre.</string>
+    <string name="playback_error_start">Le lecteur n’a pas pu démarrer.</string>
+    <string name="playback_error_offline">Ce titre n’est pas disponible hors ligne.</string>
+    <string name="favorites_cannot_change">Cet élément ne peut pas être modifié dans vos favoris.</string>
+</resources>

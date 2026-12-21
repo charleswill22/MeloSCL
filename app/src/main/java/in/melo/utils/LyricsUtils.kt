@@ -70,11 +70,15 @@ private fun String.capitalizeFirstLetter(): String {
 
 object LyricsUtils {
 
-    private val LRC_LINE_REGEX = Pattern.compile("^\\[(\\d{2}):(\\d{2})[.:](\\d{2,3})](.*)$")
-    private val LRC_WORD_REGEX = Pattern.compile("<(\\d{2}):(\\d{2})[.:](\\d{2,3})>([^<]*)")
-    private val LRC_WORD_TAG_REGEX = Regex("<\\d{2}:\\d{2}[.:]\\d{2,3}>")
-    private val LRC_WORD_SPLIT_REGEX = Regex("(?=<\\d{2}:\\d{2}[.:]\\d{2,3}>)")
-    private val LRC_TIMESTAMP_TAG_REGEX = Regex("\\[\\d{1,2}:\\d{2}(?:[.:]\\d{1,3})?]")
+    // Minutes may have one to three digits ([1:02.50], [102:03.00]) and the fraction may be missing
+    // or have one to three digits, as LRC files in the wild write them.
+    private val LRC_LINE_REGEX = Pattern.compile("^\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?](.*)$")
+    /** A further stamp right at the start of a line's text: "[00:12.00][01:30.00]Chorus" sings it twice. */
+    private val LRC_REPEAT_STAMP_REGEX = Pattern.compile("^\\s*\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?]")
+    private val LRC_WORD_REGEX = Pattern.compile("<(\\d{1,3}):(\\d{2})[.:](\\d{2,3})>([^<]*)")
+    private val LRC_WORD_TAG_REGEX = Regex("<\\d{1,3}:\\d{2}[.:]\\d{2,3}>")
+    private val LRC_WORD_SPLIT_REGEX = Regex("(?=<\\d{1,3}:\\d{2}[.:]\\d{2,3}>)")
+    private val LRC_TIMESTAMP_TAG_REGEX = Regex("\\[\\d{1,3}:\\d{2}(?:[.:]\\d{1,3})?]")
     private val UNTIMED_HEADER_REGEX = Regex("^lyrics\\s*[:：]?$", RegexOption.IGNORE_CASE)
     private val TRANSLATION_CREDIT_REGEX = Regex("^\\s*by\\s*[:：].+", RegexOption.IGNORE_CASE)
     private val LRC_METADATA_PATTERN = Pattern.compile("^\\[[a-zA-Z]+:.*]$")
@@ -125,14 +129,18 @@ object LyricsUtils {
             val lineMatcher = LRC_LINE_REGEX.matcher(line)
             if (lineMatcher.matches()) {
                 isSynced = true
-                val minutes = lineMatcher.group(1)?.toLong() ?: 0
-                val seconds = lineMatcher.group(2)?.toLong() ?: 0
-                val fraction = lineMatcher.group(3)?.toLong() ?: 0
-                val textWithTags = stripFormatCharacters(lineMatcher.group(4)?.trim() ?: "")
+                val lineTimestamp = lrcMillis(lineMatcher.group(1), lineMatcher.group(2), lineMatcher.group(3))
+                var textWithTags = stripFormatCharacters(lineMatcher.group(4)?.trim() ?: "")
+                // A line stamped more than once is sung again at each further stamp.
+                val repeats = mutableListOf<Long>()
+                while (true) {
+                    val repeat = LRC_REPEAT_STAMP_REGEX.matcher(textWithTags)
+                    if (!repeat.find()) break
+                    repeats += lrcMillis(repeat.group(1), repeat.group(2), repeat.group(3))
+                    textWithTags = textWithTags.substring(repeat.end())
+                }
                 val text = stripLrcTimestamps(textWithTags)
-
-                val millis = if (lineMatcher.group(3)?.length == 2) fraction * 10 else fraction
-                val lineTimestamp = minutes * 60 * 1000 + seconds * 1000 + millis
+                val linesBefore = syncedLines.size
 
                 // Enhanced word-by-word parsing
                 if (text.contains(LRC_WORD_TAG_REGEX)) {
@@ -145,9 +153,6 @@ object LyricsUtils {
                         if (part.isEmpty()) continue
                         val wordMatcher = LRC_WORD_REGEX.matcher(part)
                         if (wordMatcher.find()) {
-                            val wordMinutes = wordMatcher.group(1)?.toLong() ?: 0
-                            val wordSeconds = wordMatcher.group(2)?.toLong() ?: 0
-                            val wordFraction = wordMatcher.group(3)?.toLong() ?: 0
                             val wordText = stripFormatCharacters(wordMatcher.group(4) ?: "")
                             val timedWordTextRaw = wordText
                                 .substringBefore('\n')
@@ -159,8 +164,7 @@ object LyricsUtils {
                                 timedWordTextRaw.firstOrNull()?.isWhitespace() == true
                             val timedWordText = timedWordTextRaw.trim()
                             pendingWordBoundary = timedWordTextRaw.lastOrNull()?.isWhitespace() == true
-                            val wordMillis = if (wordMatcher.group(3)?.length == 2) wordFraction * 10 else wordFraction
-                            val wordTimestamp = wordMinutes * 60 * 1000 + wordSeconds * 1000 + wordMillis
+                            val wordTimestamp = lrcMillis(wordMatcher.group(1), wordMatcher.group(2), wordMatcher.group(3))
                             if (timedWordText.isNotEmpty()) {
                                 words.add(
                                     SyncedWord(
@@ -202,6 +206,13 @@ object LyricsUtils {
                 } else {
                     syncedLines.add(SyncedLine(lineTimestamp.toInt(), text))
                 }
+                if (repeats.isNotEmpty() && syncedLines.size > linesBefore) {
+                    val sung = syncedLines.last()
+                    repeats.forEach { at ->
+                        val shift = (at - lineTimestamp).toInt()
+                        syncedLines.add(sung.copy(time = at.toInt(), words = sung.words?.map { it.copy(time = it.time + shift) }))
+                    }
+                }
             } else {
                 // Line WITHOUT timestamp
                 val stripped = stripLrcTimestamps(stripFormatCharacters(line))
@@ -228,6 +239,13 @@ object LyricsUtils {
                     plainLines.add(stripped)
                 }
             }
+        }
+
+        // [offset:+500] moves every line 500 ms earlier, as LRC players read it.
+        val offsetMs = lrcOffsetMs(lyricsText)
+        if (offsetMs != 0L && syncedLines.isNotEmpty()) {
+            val shift = { time: Int -> (time - offsetMs).coerceAtLeast(0).toInt() }
+            syncedLines.replaceAll { line -> line.copy(time = shift(line.time), words = line.words?.map { it.copy(time = shift(it.time)) }) }
         }
 
         // Every line stamped with one moment is untimed text dressed as LRC: shown as synced it
@@ -261,6 +279,19 @@ object LyricsUtils {
             }
             Lyrics(plain = processedPlain)
         }
+    }
+
+    /** An LRC stamp's parts as milliseconds: "5" tenths, "50" hundredths and "500" thousandths all mean half a second. */
+    /** The LRC [offset:] header in milliseconds; positive shows the lines sooner. 0 when absent. */
+    internal fun lrcOffsetMs(text: String): Long = text.lineSequence()
+        .map(String::trim)
+        .firstOrNull { it.startsWith("[offset:", ignoreCase = true) && it.endsWith("]") }
+        ?.substring(8)?.removeSuffix("]")?.trim()?.removePrefix("+")?.toLongOrNull() ?: 0L
+
+    internal fun lrcMillis(minutes: String?, seconds: String?, fraction: String?): Long {
+        val whole = (minutes?.toLongOrNull() ?: 0) * 60_000 + (seconds?.toLongOrNull() ?: 0) * 1_000
+        val part = fraction?.takeIf(String::isNotEmpty) ?: return whole
+        return whole + (part.padEnd(3, '0').take(3).toLongOrNull() ?: 0)
     }
 
     // ── Kugou / Paxsenix word-by-word helpers ─────────────────────────────
@@ -414,7 +445,8 @@ object LyricsUtils {
             val minutes = totalMs / 60000
             val seconds = (totalMs % 60000) / 1000
             val hundredths = (totalMs % 1000) / 10
-            val timestamp = "[%02d:%02d.%02d]".format(minutes, seconds, hundredths)
+            // ASCII digits whatever the phone's language: this text is read back as LRC.
+            val timestamp = String.format(Locale.ROOT, "[%02d:%02d.%02d]", minutes, seconds, hundredths)
             buildList {
                 add("$timestamp${line.line}")
                 if (!line.translation.isNullOrBlank()) {

@@ -521,6 +521,17 @@ fun HomeScreen(model: MeloModel, navController: NavHostController, paddingValues
         listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
     }
     LaunchedEffect(chipsInList) { if (atTopBeforeChipsMoved) listState.scrollToItem(0) }
+    // Home fills in a piece at a time, and a row added above the one at the top (the loading
+    // shelf, then the mood chips and Speed Dial) would push the page down by its height: the list
+    // keeps the row it showed where it was. Until the list is scrolled away from its top, it is
+    // held there, so the page opens on the chips whatever order its parts arrive in.
+    var keepHomeTop by remember { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+            keepHomeTop = !scrolling && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        }
+    }
+    if (keepHomeTop && !listState.isScrollInProgress) listState.requestScrollToItem(0)
     val selectHomeCategory: (YouTubeHomeChip) -> Unit = { chip ->
         model.selectYouTubeHomeCategory(chip)
         homeScope.launch { listState.animateScrollToItem(0) }
@@ -651,10 +662,14 @@ fun HomeScreen(model: MeloModel, navController: NavHostController, paddingValues
             else (listState.firstVisibleItemScrollOffset / foldPx).coerceIn(0f, 1f)
         }
     }
+    // The fling is made once, but where the speed dial rests changes once the mood chips load:
+    // it reads the current answer, or a Home opened before the chips came would settle the dial
+    // where the chips should be and leave them scrolled away above it.
+    val currentDialRestFor by rememberUpdatedState(dialRestFor)
     val dialFling = remember(listState, decay) {
         DialPageFling(
             listState, decay,
-            restOffsetPx = dialRestFor,
+            restOffsetPx = { key -> currentDialRestFor(key) },
             nextOffsetPx = homeFeedRestPx,
             artistPageFollows = { hasArtistPageState.value },
         )
@@ -852,7 +867,7 @@ fun HomeScreen(model: MeloModel, navController: NavHostController, paddingValues
                                             maxGridHeight = heroGridRoom,
                                             showLabels = settings.homeDialLabels,
                                             showPinIcon = settings.homeDialPinIcon,
-                                            tileStyle = settings.homeDialTileStyle,
+                                            tileStyle = `in`.melo.data.preferences.DesignSettings.drawnDialTileStyle(settings.homeDialTileStyle, settings.designSystem),
                                             showNewReleaseTags = settings.homeDialNewReleaseTags,
                                             showHistoryTile = !filteredHome,
                                             onScrollToFeed = {
@@ -887,7 +902,7 @@ fun HomeScreen(model: MeloModel, navController: NavHostController, paddingValues
                                             maxGridHeight = heroGridRoom,
                                             showLabels = settings.homeDialLabels,
                                             showPinIcon = false,
-                                            tileStyle = settings.homeDialTileStyle,
+                                            tileStyle = `in`.melo.data.preferences.DesignSettings.drawnDialTileStyle(settings.homeDialTileStyle, settings.designSystem),
                                             showNewReleaseTags = settings.homeDialNewReleaseTags,
                                             showHistoryTile = false,
                                             showMixBadges = true,
@@ -927,7 +942,7 @@ fun HomeScreen(model: MeloModel, navController: NavHostController, paddingValues
                                 maxGridHeight = titledGridRoom,
                                 showLabels = settings.homeDialLabels,
                                 showPinIcon = settings.homeDialPinIcon,
-                                tileStyle = settings.homeDialTileStyle,
+                                tileStyle = `in`.melo.data.preferences.DesignSettings.drawnDialTileStyle(settings.homeDialTileStyle, settings.designSystem),
                                 showNewReleaseTags = false,
                                 showHistoryTile = false,
                                 onMissingArtwork = { artist -> model.loadDetail(artist) },
@@ -1305,7 +1320,7 @@ private fun PinnedPill(
     Box(
         modifier = modifier
             .height(PinPillHeight)
-            .homePress(press)
+            .homePress(press, shape)
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongClick, interactionSource = press)
             .clip(shape)
             .background(container)
@@ -1430,7 +1445,7 @@ private fun PinsReorderSheet(pins: List<Music>, ui: PlayerViewModel, model: Melo
         ) { _, item, _ ->
             key(item.id) {
             ReorderableItem {
-                Surface(
+                `in`.melo.presentation.components.MeloCard(
                     color = `in`.melo.presentation.components.pageCardColor(MaterialTheme.colorScheme.surfaceContainerHigh),
                     shape = MeloLayout.PanelShape,
                 ) {
@@ -1449,10 +1464,10 @@ private fun PinsReorderSheet(pins: List<Music>, ui: PlayerViewModel, model: Melo
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        IconButton(onClick = { ui.togglePin(item) }) {
+                        `in`.melo.presentation.components.MeloRowIconButton(onClick = { ui.togglePin(item) }) {
                             Icon(MeloIcons.PushPin, stringResource(R.string.pin_remove))
                         }
-                        IconButton(onClick = {}, modifier = Modifier.draggableHandle()) {
+                        `in`.melo.presentation.components.MeloRowIconButton(onClick = {}, modifier = Modifier.draggableHandle()) {
                             Icon(MeloIcons.DragHandle, stringResource(R.string.reorder))
                         }
                     }
@@ -1474,7 +1489,7 @@ private fun Modifier.pullUnderChips(by: androidx.compose.ui.unit.Dp): Modifier =
 }
 
 /** The names Home's dials are saved under for the next launch. */
-private const val SAVED_SPEED_DIAL = "speed"
+internal const val SAVED_SPEED_DIAL = "speed"
 private const val SAVED_MIXES_DIAL = "mixes"
 
 /** Which page of Home the large title names. */

@@ -8,6 +8,7 @@
  */
 package `in`.melo
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -33,7 +34,6 @@ import `in`.melo.data.model.Song
 import `in`.melo.data.LocalLibrary
 import `in`.melo.data.preferences.AppSettings
 import `in`.melo.presentation.components.subcomps.LocalTrackQuality
-import `in`.melo.ui.theme.LocalShowScrollbar
 import `in`.melo.ui.theme.MeloTheme
 import `in`.melo.utils.AppLocales
 
@@ -87,9 +87,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         readFakeFold(intent)
-        // A room invite (a link, or a tap on a phone sharing its room) is Together's, not a Spotify link.
-        if (!`in`.melo.together.TogetherInvite.consume(intent)) pendingSharedLink.value = sharedSpotifyLink(intent)
-        `in`.melo.widget.PlayerDeepLink.handle(intent)
+        // The launch link is handled once. A rotation, a dark-mode or language switch, or reopening from
+        // Recents brings the same intent back, and must not open the old link again.
+        if (`in`.melo.LaunchIntents.isFresh(savedInstanceState == null, intent?.flags ?: 0)) {
+            // A room invite (a link, or a tap on a phone sharing its room) is Together's, not a Spotify link.
+            if (!`in`.melo.together.TogetherInvite.consume(intent)) pendingSharedLink.value = sharedSpotifyLink(intent)
+            `in`.melo.widget.PlayerDeepLink.handle(intent)
+        }
         enableEdgeToEdge()
         openSplashIntoApp()
         setContent {
@@ -125,10 +129,23 @@ class MainActivity : ComponentActivity() {
             }
             val dark = when (settings.themeMode) {
                 AppSettings.THEME_LIGHT -> false
-                AppSettings.THEME_DARK -> true
+                AppSettings.THEME_DARK, AppSettings.THEME_VIBRANT -> true
                 else -> isSystemInDarkTheme()
             }
-            MeloTheme(darkTheme = dark) {
+            // The Vibrant theme's page comes from the playing song's colour. Read only while the
+            // theme is on, so with it off a song change does not recompose the whole app.
+            val design = `in`.melo.ui.theme.MeloDesign.of(settings.designSystem)
+            val material = design == `in`.melo.ui.theme.MeloDesign.MATERIAL
+            var songScheme: `in`.melo.presentation.viewmodel.ColorSchemePair? = null
+            val vibrantAccent = if (settings.themeMode == AppSettings.THEME_VIBRANT) {
+                val scheme by model.ui.activePlayerColorSchemePair.collectAsStateWithLifecycle()
+                songScheme = scheme
+                scheme?.dark?.primary ?: `in`.melo.ui.theme.DarkColorScheme.surfaceContainerHighest
+            } else null
+            // In the Material design, Vibrant follows the phone's light or dark with the song's Material scheme.
+            val themeDark = if (material && settings.themeMode == AppSettings.THEME_VIBRANT) isSystemInDarkTheme() else dark
+            val brutal = design == `in`.melo.ui.theme.MeloDesign.BRUTAL
+            MeloTheme(darkTheme = themeDark, vibrantAccent = vibrantAccent, design = design, songScheme = songScheme) {
                 val qualityRevision by model.ui.qualityRevision.collectAsStateWithLifecycle()
                 val quality = remember(settings.showQualityInLists, qualityRevision) {
                     { song: Song -> if (settings.showQualityInLists) model.ui.qualityOf(song) else null }
@@ -147,22 +164,27 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 CompositionLocalProvider(
-                    `in`.melo.sharedui.theme.LocalSurfaceStyle provides when (`in`.melo.ui.glass.MeloSurfaceStyle.of(settings.surfaceStyle)) {
+                    // Material surfaces are solid: no glass or frost in the Material design.
+                    // Neo-Brutalism is solid paper too: no glass, frost or blur.
+                    `in`.melo.sharedui.theme.LocalSurfaceStyle provides if (material || brutal) `in`.melo.sharedui.theme.SurfaceStyle.Solid
+                    else when (`in`.melo.ui.glass.MeloSurfaceStyle.of(settings.surfaceStyle)) {
                         `in`.melo.ui.glass.MeloSurfaceStyle.GLASS -> `in`.melo.sharedui.theme.SurfaceStyle.LiquidGlass
                         `in`.melo.ui.glass.MeloSurfaceStyle.FROST -> `in`.melo.sharedui.theme.SurfaceStyle.Frost
                         `in`.melo.ui.glass.MeloSurfaceStyle.SOLID -> `in`.melo.sharedui.theme.SurfaceStyle.Solid
                     },
-                    LocalShowScrollbar provides settings.showScrollbar, LocalTrackQuality provides quality,
+                    LocalTrackQuality provides quality,
                     `in`.melo.presentation.components.LocalCompactLists provides settings.compactLists,
                     `in`.melo.presentation.components.LocalSourceBadges provides settings.showSourceBadges,
                     `in`.melo.presentation.components.LocalTrackSwipe provides swipe,
                     `in`.melo.ui.glass.LocalMeloSurface provides `in`.melo.ui.glass.MeloSurfaceOptions(
-                        style = `in`.melo.ui.glass.MeloSurfaceStyle.of(settings.surfaceStyle),
+                        style = if (material || brutal) `in`.melo.ui.glass.MeloSurfaceStyle.SOLID
+                        else `in`.melo.ui.glass.MeloSurfaceStyle.of(settings.surfaceStyle),
                         transparency = settings.glassTransparency,
                         blur = settings.glassBlur,
                         saturation = settings.glassSaturation,
                         tint = `in`.melo.ui.glass.MeloGlassTint.of(settings.glassTint),
                         darkness = settings.glassTintDarkness,
+                        blurOff = settings.disableBlur,
                     ),
                 ) {
                     `in`.melo.sharedui.adaptive.ProvideWindowLayout(fakeTabletop) {
@@ -177,6 +199,9 @@ class MainActivity : ComponentActivity() {
     // Hardware keyboard shortcuts (see playbackShortcut). Compose takes every key it is handed,
     // even ones it does nothing with, so they are caught before the screen sees them: but only
     // while no text field is taking typing, so Space still types in search.
+    // RestrictedApi is a false positive: Activity.dispatchKeyEvent is the public framework hook;
+    // lint flags it because androidx.core's intermediate override carries a library-group @RestrictTo.
+    @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val shortcut = `in`.melo.presentation.utils.playbackShortcut(
             event.keyCode, event.isCtrlPressed, event.isAltPressed, event.isShiftPressed, event.isMetaPressed,

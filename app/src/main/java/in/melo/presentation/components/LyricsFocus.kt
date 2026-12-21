@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.components
 
+import `in`.melo.ui.theme.MeloMotion
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -437,7 +438,7 @@ fun SyncedLyricsList(
                     listState.scrollToItem(target)
                     snapToSnapIndex(listState, snapperLayoutInfo, target)
                 } else {
-                    animateToSnapIndex(listState, snapperLayoutInfo, target, tween(110, easing = FastOutSlowInEasing))
+                    animateToSnapIndex(listState, snapperLayoutInfo, target, tween(MeloMotion.Fast, easing = FastOutSlowInEasing))
                 }
                 return@LaunchedEffect
             }
@@ -540,10 +541,10 @@ private fun FocusedLyricRow(
     onLongClick: () -> Unit = {},
 ) {
     val settle = tween<Float>(LyricSettleMs, easing = LyricEasing)
-    val pickFill by animateFloatAsState(if (picked) 1f else 0f, tween(180), label = "lyricPicked")
+    val pickFill by animateFloatAsState(if (picked) 1f else 0f, tween(MeloMotion.Fast), label = "lyricPicked")
     val alpha by animateFloatAsState(lineAlpha, settle, label = "lyricAlpha")
     val blurPx by animateFloatAsState(blur.value, settle, label = "lyricBlur")
-    val glow by animateFloatAsState(if (isFocused && !picking) GlowAlpha else 0f, tween(420), label = "lyricGlow")
+    val glow by animateFloatAsState(if (isFocused && !picking) GlowAlpha else 0f, tween(MeloMotion.Slow), label = "lyricGlow")
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(

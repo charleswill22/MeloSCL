@@ -203,7 +203,7 @@ fun PodcastsScreen(model: MeloModel, navController: NavHostController, paddingVa
                             shape = CircleShape,
                             leadingIcon = { Icon(MeloIcons.Search, contentDescription = null) },
                             trailingIcon = if (query.isNotEmpty()) {
-                                { IconButton(onClick = { query = "" }) { Icon(MeloIcons.Close, stringResource(R.string.action_cancel)) } }
+                                { `in`.melo.presentation.components.MeloRowIconButton(onClick = { query = "" }) { Icon(MeloIcons.Close, stringResource(R.string.action_cancel)) } }
                             } else null,
                             placeholder = { Text(stringResource(R.string.podcasts_search_hint)) },
                         )
@@ -371,7 +371,7 @@ private fun PodcastCard(
     Box(
         modifier = Modifier
             .width(168.dp)
-            .homePress(interactions)
+            .homePress(interactions, MeloLayout.CardShape)
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress, interactionSource = interactions)
             .artworkOutline(MeloLayout.CardShape)
             .clip(MeloLayout.CardShape)
@@ -526,7 +526,7 @@ fun PodcastDetailScreen(model: MeloModel, navController: NavHostController, brow
                             shape = CircleShape,
                             leadingIcon = { Icon(MeloIcons.Search, contentDescription = null) },
                             trailingIcon = if (episodeQuery.isNotEmpty()) {
-                                { IconButton(onClick = { episodeQuery = "" }) { Icon(MeloIcons.Close, stringResource(R.string.action_cancel)) } }
+                                { `in`.melo.presentation.components.MeloRowIconButton(onClick = { episodeQuery = "" }) { Icon(MeloIcons.Close, stringResource(R.string.action_cancel)) } }
                             } else null,
                             placeholder = { Text(stringResource(R.string.podcasts_search_episode_hint)) },
                         )

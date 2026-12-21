@@ -1,15 +1,15 @@
 {
-    "tag_name":  "v1.5.0-beta.4",
+    "tag_name":  "v1.6.0-beta.1",
     "draft":  false,
     "prerelease":  true,
-    "html_url":  "https://github.com/charleswill22/MeloSCL/releases/tag/v1.5.0-beta.4",
-    "body":  "## Novidades da v1.5.0-beta.4 (Base Estável 1.5.0)\n\n- **Base revertida para o Melo 1.5.0 estável (\u000b1.5.0):** removidos os 33 commits experimentais pós-1.5.0 para eliminar os travamentos e paradas de música por consumo de memória.\n- **Todas as melhorias do MeloSCL mantidas:**\n  - Renovação automática da sessão do SoundCloud via oauth_refresh_token.\n  - Distorção Liquid Glass (refração de lente estilo iOS) no fundo do Mini Player.\n  - Aba **Curtidas** separada + playlist **Curtidas do SoundCloud** listando somente as baixadas quando desconectado.\n  - Botões rápidos com logo e nome (**Spotify**, **SoundCloud**, **YouTube Music**) no topo da pesquisa.\n  - Identidade visual Verde+Laranja, Android Auto com SoundCloud e atualizador via update.json sem rate limit.",
+    "html_url":  "https://github.com/charleswill22/MeloSCL/releases/tag/v1.6.0-beta.1",
+    "body":  "## Novidades da v1.6.0-beta.1 (Base Melo 1.6.0 Estável)\n\n### Novidades do Melo 1.6.0 oficial\n- **Quick Theme (4 visuais em 1 toque):** Melo, Apple, Google (Material 3 com cores do papel de parede) e Brutalist (Neo-Brutalism claro e escuro), preservando a identidade Verde+Laranja do MeloSCL como padrão.\n- **Prévia ao vivo em Configurações:** veja em tempo real as mudanças nas telas de Player, Aparência e Layout.\n- **Estatísticas de Escuta (Listening Stats):** tempo ouvido, reproduções, horários, dias da semana e top artistas/faixas/álbuns salvos no aparelho e nos backups.\n- **Nova Pesquisa + Botões MeloSCL:** Resultado Principal, seções organizadas e aba Vídeos combinados com os botões rápidos de **Spotify**, **SoundCloud** e **YouTube Music** no topo.\n- **Estabilidade e desempenho:** *Faster skips* agora desligado por padrão (menor consumo de memória), recuperação automática de player travado (#67), QuickJS 1.1.3 com proteção contra crash (#70), Discord Presence mais confiável (#82), correções em Repeat All, Shuffle e LRC offset.\n\n### Mantido do MeloSCL\n- SoundCloud completo (login com renovação automática via oauth_refresh_token, downloads offline, Go+ fallback para YouTube Music, curtidas híbridas e **Curtidas do SoundCloud offline** quando desconectado).\n- Aba **Curtidas** separada, filtro **SoundCloud** na Biblioteca, distorção Liquid Glass no Mini Player, Android Auto e atualizador direto via update.json.",
     "assets":  [
                    {
-                       "name":  "MeloSCL-v1.5.0-beta.4.apk",
-                       "browser_download_url":  "https://github.com/charleswill22/MeloSCL/releases/download/v1.5.0-beta.4/MeloSCL-v1.5.0-beta.4.apk",
-                       "size":  123884523,
-                       "digest":  "sha256:a0077e7f76337e56defc3837f003b28dd8e39c8c8b5a2f535bf28df3d8a90bd6",
+                       "name":  "MeloSCL-v1.6.0-beta.1.apk",
+                       "browser_download_url":  "https://github.com/charleswill22/MeloSCL/releases/download/v1.6.0-beta.1/MeloSCL-v1.6.0-beta.1.apk",
+                       "size":  124723403,
+                       "digest":  "sha256:63b11c28e838f16d4d2fa6d0d17a32e4c46b32139e90586030b4449bea41d79a",
                        "state":  "uploaded"
                    }
                ]

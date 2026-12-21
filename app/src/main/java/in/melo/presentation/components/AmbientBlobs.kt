@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.os.SystemClock
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -53,6 +54,21 @@ private fun ambientTone(target: Color): Color {
     android.graphics.Color.colorToHSV(target.toArgb(), hsv)
     hsv[2] = hsv[2].coerceIn(AMBIENT_MIN_VALUE, AMBIENT_MAX_VALUE)
     return Color(android.graphics.Color.HSVToColor(hsv))
+}
+
+/**
+ * The colour background's two colours. With [songTint] (the playing song's accent, while the
+ * background follows the song) they are that tint and the most common colour of [art]'s cover;
+ * otherwise the chosen app icon's colour and a companion to it.
+ */
+@Composable
+internal fun rememberAmbientColours(songTint: Color?, art: String?): Pair<Color, Color> {
+    val artColors = if (songTint != null) `in`.melo.presentation.components.player.rememberMeshPalette(art).colors else null
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val appIcon by remember(context) { `in`.melo.data.AppIcon.live(context) }.collectAsStateWithLifecycle()
+    val primary = songTint ?: (appIcon ?: `in`.melo.data.AppIcon.Default).ambient
+    val secondary = if (songTint != null && !artColors.isNullOrEmpty()) artColors[0] else ambientCompanion(primary)
+    return primary to secondary
 }
 
 class AmbientBlobs internal constructor(

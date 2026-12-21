@@ -277,9 +277,9 @@
     <string name="queue_recommendations_no_new">Aucune nouvelle recommandation trouvée. Réessayez.</string>
     <string name="queue_tracks_empty">La file d\'attente est vide pour le moment.</string>
     <plurals name="queue_tracks_lined_up">
-        <item quantity="one">%d piste en attente.</item>
-        <item quantity="many">%d pistes en attente.</item>
-        <item quantity="other">%d pistes en attente.</item>
+        <item quantity="one">%d piste en attente</item>
+        <item quantity="many">%d pistes en attente</item>
+        <item quantity="other">%d pistes en attente</item>
     </plurals>
     <string name="search_action_clear_all">Tout effacer</string>
     <string name="search_artist_kind">Artiste</string>
@@ -291,6 +291,9 @@
     <string name="search_no_results_for_query">Aucun résultat pour « %1$s »</string>
     <string name="search_nothing_found">Rien trouvé</string>
     <string name="search_playlist_kind">Playlist</string>
+    <string name="search_filter_videos">Vidéos</string>
+    <string name="search_top_result">Meilleur résultat</string>
+    <string name="search_result_video">Vidéo</string>
     <string name="search_placeholder">Rechercher…</string>
     <string name="search_recent_searches">Recherches récentes</string>
     <string name="search_try_different_or_filters">Essayez un autre terme ou vérifiez vos filtres.</string>
@@ -300,18 +303,17 @@
     <string name="settings_app_language_subtitle">Choisissez la langue de l’interface de Melo.</string>
     <string name="settings_app_theme_title">Thème de l\'application</string>
     <string name="settings_app_theme_subtitle">Utilisez le thème du système ou choisissez le mode clair ou sombre.</string>
+    <string name="settings_app_theme_subtitle_vibrant">Utilisez le thème du système ou choisissez le mode clair ou sombre. Vibrant colore l’app selon le morceau en cours.</string>
     <string name="settings_auto_rotate_patterns_subtitle">Changer de motif de pêle-mêle à chaque visite de l\'Accueil.</string>
     <string name="settings_auto_rotate_patterns_title">Rotation auto des motifs</string>
     <string name="settings_carousel_style_title">Style du carrousel</string>
     <string name="settings_carousel_style_subtitle">Choisissez combien de pochettes voisines apparaissent dans le lecteur.</string>
-    <string name="settings_category_appearance_subtitle">Icône, thème, lecteur, paroles, listes et barre de navigation</string>
+    <string name="settings_category_appearance_subtitle">Icône, thème et listes</string>
     <string name="settings_category_appearance_title">Apparence</string>
     <string name="settings_category_backup_title">Sauvegarde et restauration</string>
-    <string name="settings_category_behavior_subtitle">Onglet de démarrage, gestes et vibrations</string>
-    <string name="settings_category_behavior_title">Général</string>
     <string name="settings_category_equalizer_subtitle">Son et préréglages</string>
     <string name="settings_category_equalizer_title">Égaliseur</string>
-    <string name="settings_category_playback_subtitle">Son, égaliseur, file d’attente, lecture en arrière-plan et paroles</string>
+    <string name="settings_category_playback_subtitle">Son, égaliseur, transitions, file d’attente et lecture en arrière-plan</string>
     <string name="settings_category_playback_title">Lecture</string>
     <string name="settings_collage_pattern_title">Motif du pêle-mêle</string>
     <string name="settings_collage_pattern_subtitle">Choisissez le motif derrière les éléments épinglés sur l’Accueil.</string>
@@ -335,10 +337,16 @@
     <string name="settings_keep_playing_title">Continuer la lecture après fermeture</string>
     <string name="settings_language_system">Système par défaut</string>
     <string name="settings_lyrics_screen_section">Écran des paroles</string>
-    <string name="settings_navbar_style_title">Style de la barre de navigation</string>
-    <string name="settings_navbar_style_subtitle">Choisissez une barre flottante ou une barre sur toute la largeur.</string>
     <string name="settings_navigation_bar_section">Barre de navigation</string>
     <string name="settings_now_playing_section">En cours de lecture</string>
+    <string name="settings_preview_caption">Aperçu</string>
+    <string name="settings_preview_player_description">Aperçu du lecteur avec ces réglages</string>
+    <string name="settings_preview_hide">Masquer l\'aperçu</string>
+    <string name="settings_preview_show">Afficher l\'aperçu</string>
+    <string name="settings_preview_sample_title">Morceau d\'exemple</string>
+    <string name="settings_preview_sample_artist">Melo</string>
+    <string name="settings_preview_page_description">Une page Bibliothèque avec ces réglages</string>
+    <string name="settings_preview_home_description">L\'accueil avec ces réglages de Speed Dial et de barre d\'onglets</string>
     <string name="settings_player_artwork_gradient_title">Dégradé de la pochette</string>
     <string name="settings_player_artwork_gradient_subtitle">Diffuser les couleurs de la pochette derrière le lecteur</string>
     <string name="settings_player_backdrop_title">Arrière-plan du lecteur</string>
@@ -366,8 +374,6 @@
     <string name="settings_show_queue_history_title">Afficher l\'historique de la file</string>
     <string name="settings_autoplay_similar_subtitle">Continuer avec des titres similaires à la fin de la file d’attente.</string>
     <string name="settings_autoplay_similar_title">Lecture automatique de titres similaires</string>
-    <string name="settings_show_scrollbar_subtitle">Parcourir rapidement les longues listes.</string>
-    <string name="settings_show_scrollbar_title">Afficher la barre de défilement</string>
     <string name="settings_tap_bg_closes_subtitle">Toucher hors du lecteur pour le fermer.</string>
     <string name="settings_tap_bg_closes_title">Appuyer sur l\'arrière-plan ferme le lecteur</string>
     <string name="settings_theme_dark">Thème sombre</string>
@@ -447,7 +453,6 @@
     <string name="settings_section_background">Arrière-plan et écouteurs</string>
     <string name="settings_section_downloads">Téléchargements</string>
     <string name="settings_section_cache">Cache</string>
-    <string name="settings_section_home_style">Style</string>
     <string name="settings_section_links">Liens</string>
     <string name="settings_downloads_clear_title">Supprimer tous les téléchargements ?</string>
     <string name="settings_downloads_clear_text">%1$d titres (%2$s) seront supprimés de cet appareil. Vous pourrez les télécharger à nouveau.</string>
@@ -605,4 +610,14 @@
     <string name="playback_skipped_unavailable">« %1$s » ignoré : non disponible sur YouTube</string>
     <string name="onboarding_consent_crash_reports">Les rapports de plantage partent vers Firebase Crashlytics pour que les plantages soient corrigés. Ils ne contiennent aucune donnée personnelle, et vous pouvez les désactiver dans Réglages › Confidentialité.</string>
     <string name="library_recently_added">Ajoutés récemment</string>
+    <string name="settings_theme_vibrant">Vibrant</string>
+    <string name="settings_quick_theme_title">Thème rapide</string>
+    <string name="settings_quick_theme_subtitle">Réglez le thème, le style, les tuiles, la barre d’onglets et le lecteur en un geste</string>
+    <string name="settings_quick_theme_melo">Melo</string>
+    <string name="settings_quick_theme_apple">Apple</string>
+    <string name="settings_quick_theme_google">Google</string>
+    <string name="settings_quick_theme_brutalism">Brutaliste</string>
+    <string name="settings_quick_theme_custom">Personnalisé</string>
+    <string name="mini_player_connecting_device">Connexion à l’appareil…</string>
+    <string name="mini_player_cd_cover">Pochette de %1$s</string>
 </resources>

@@ -373,7 +373,37 @@ object YouTubePages {
         return found.filterNot { it.isPodcastSearchContainer() }.distinctBy(Music::id)
     }
 
-    private fun searchRow(row: JSONObject, cardArtist: String): Music? {
+    /**
+     * One kind of result alone (albums, artists or playlists), with its continuation, as a search
+     * tab asks for it: a full page of that kind rather than the few the mixed search holds.
+     */
+    fun searchKind(query: String, kind: MusicKind): YouTubePage {
+        val params = when (kind) {
+            MusicKind.Album -> ALBUMS_FILTER
+            MusicKind.Artist -> ARTISTS_FILTER
+            MusicKind.Playlist -> PLAYLISTS_FILTER
+            else -> throw IllegalArgumentException("No search filter for $kind")
+        }
+        val response = YouTubeMusic.browseRequest("search", JSONObject().put("query", query).put("params", params))
+        return YouTubePage(kindRows(response, kind), findContinuation(response, preferShelf = false))
+    }
+
+    fun searchKindMore(token: String, kind: MusicKind): YouTubePage {
+        val response = YouTubeMusic.browseRequest("search", JSONObject().put("continuation", token))
+        return YouTubePage(kindRows(response, kind), findContinuation(response, preferShelf = false))
+    }
+
+    private fun kindRows(response: JSONObject, kind: MusicKind): List<Music> {
+        val found = ArrayList<Music>()
+        walkJson(response) { node ->
+            val row = node.optJSONObject("musicResponsiveListItemRenderer") ?: return@walkJson
+            searchRow(row, "", labelled = false)?.takeIf { it.kind == kind }?.let(found::add)
+        }
+        return found.filterNot { it.isPodcastSearchContainer() }.distinctBy(Music::id)
+    }
+
+    /** [labelled]: the row's subtitle opens with its kind ("Album"); a filtered search may leave it out. */
+    private fun searchRow(row: JSONObject, cardArtist: String, labelled: Boolean = true): Music? {
         parseTrackRow(row)?.let { track ->
             // Use YouTube's row media type, never words from the song title or artist.
             if (isPodcastRow(row)) return null
@@ -381,8 +411,9 @@ object YouTubePages {
         }
         if (isPodcastRow(row)) return null
         val flex = row.optJSONArray("flexColumns") ?: return null
-        val second = flex.optJSONObject(1)?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+        val read = flex.optJSONObject(1)?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
             ?.optJSONObject("text")?.optJSONArray("runs")?.parts().orEmpty()
+        val second = if (labelled || read.firstOrNull() in KIND_LABELS) read else listOf("") + read
         val label = second.firstOrNull().orEmpty()
         if (label == "Episode" || label == "Podcast" || label == "Profile") return null
         val browse = row.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")
@@ -756,7 +787,7 @@ object YouTubePages {
     }
 
     private val QUEUE_YEAR = Regex("\\d{4}")
-    private val QUEUE_COUNT = Regex("^[\\d.,]+[KMB]?\\s+(?:plays|views)$", RegexOption.IGNORE_CASE)
+    private val QUEUE_COUNT = Regex("^[\\d.,]+[KMB]?\\s+(?:plays|views|likes?)$", RegexOption.IGNORE_CASE)
 
     /**
      * The parts of a subtitle, split at its bullets. Runs between two bullets are one part,
@@ -776,6 +807,13 @@ object YouTubePages {
     private fun JSONArray.texts(): List<String> = (0 until length()).mapNotNull { optJSONObject(it)?.optString("text") }
 
     private val PLAYS = Regex("^([\\d.,]+[KMB]?) (?:plays|views)$")
+
+    // YouTube Music's search filters, as its own tabs send them.
+    private const val ALBUMS_FILTER = "EgWKAQIYAWoKEAoQAxAEEAkQBQ%3D%3D"
+    private const val ARTISTS_FILTER = "EgWKAQIgAWoKEAoQAxAEEAkQBQ%3D%3D"
+    private const val PLAYLISTS_FILTER = "EgWKAQIoAWoKEAoQAxAEEAkQBQ%3D%3D"
+    /** The words a result's subtitle opens with to name its kind. */
+    private val KIND_LABELS = setOf("Album", "Single", "EP", "Artist", "Playlist", "Song", "Video", "Episode", "Podcast", "Profile")
 }
 
 /** "28.3M", "150K", "1.2B": the approximate value YouTube abbreviates. */

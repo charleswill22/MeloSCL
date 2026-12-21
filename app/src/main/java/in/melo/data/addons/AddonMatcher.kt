@@ -80,6 +80,8 @@ internal object AddonMatcher {
         val effectiveVersions = got.versions + (albumMarks intersect NOVOCAL_TAKES) +
             (albumMarks intersect wanted.versions)
         if (wanted.versions != effectiveVersions) return null
+        // The same song sung in another language is another recording.
+        if (languageMarks(target.title, target.album) != languageMarks(candidate.title, candidate.album)) return null
         val creditedArtist = artistScore(target.artist, candidate.artist)
         val duration = durationScore(
             target.durationSec,
@@ -328,6 +330,19 @@ internal object AddonMatcher {
             else -> DURATION_LOOSE
         }
     }
+    /** The languages a title or an album's name calls out ("Gee (Japanese Ver.)"). */
+    private fun languageMarks(title: String, album: String?): Set<String> =
+        (normalize(title) + " " + normalize(album.orEmpty()))
+            .split(WORD_SPLIT)
+            .map { it.replace(NON_ALNUM, "") }
+            .filterTo(sortedSetOf()) { it in LANGUAGE_MARKS }
+
+    /** Whether two album names are the same album, ignoring edition words. False when either is unknown. */
+    internal fun sameAlbum(wanted: String?, got: String?): Boolean {
+        val want = albumKey(wanted) ?: return false
+        return want == albumKey(got)
+    }
+
     private fun albumScore(wanted: String?, got: String?): Int {
         val want = albumKey(wanted) ?: return 0
         val have = albumKey(got) ?: return 0
@@ -420,6 +435,12 @@ internal object AddonMatcher {
         "インスト", "バージョン", "歌ってみた", "踊ってみた", "弾いてみた",
         "翻唱", "现场", "混音",
         "커버", "라이브", "리믹스",
+    )
+    private val LANGUAGE_MARKS = setOf(
+        "english", "korean", "japanese", "chinese", "mandarin", "cantonese", "hindi", "tamil",
+        "telugu", "punjabi", "bengali", "marathi", "malayalam", "kannada", "gujarati", "spanish",
+        "french", "german", "italian", "portuguese", "arabic", "turkish", "russian", "thai",
+        "vietnamese", "indonesian",
     )
     private val TRAILING_TAKES = setOf(
         "instrumental", "karaoke", "acapella", "acappella", "remix", "rmx", "nightcore",

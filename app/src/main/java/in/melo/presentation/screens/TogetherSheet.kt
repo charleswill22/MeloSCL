@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -52,6 +53,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import `in`.melo.presentation.components.meloTagSurface
+import `in`.melo.presentation.components.meloPanel
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -89,6 +92,7 @@ import `in`.melo.together.TogetherInvite
 import `in`.melo.together.TogetherNfc
 import `in`.melo.ui.glass.MeloSwitch
 import `in`.melo.ui.theme.MeloLayout
+import `in`.melo.ui.theme.MeloTextSize
 import `in`.melo.ui.theme.controlFill
 import `in`.melo.ui.theme.label
 import `in`.melo.ui.theme.secondaryLabel
@@ -184,6 +188,7 @@ private fun StartPage() {
     val rooms = remember { mutableStateListOf<RoomListing>() }
     val displayName = nickname.ifBlank { Together.displayName() }
     val defaultRoomName = stringResource(R.string.together_default_room_name, displayName)
+    val unreachable = stringResource(R.string.together_unreachable)
 
     suspend fun refreshRooms() {
         Together.discoverable().onSuccess { rooms.clear(); rooms.addAll(it) }
@@ -218,7 +223,7 @@ private fun StartPage() {
                 Together.setNickname(nickname)
                 scope.launch {
                     Together.create(roomName.ifBlank { defaultRoomName }, discoverable, guestsQueue, size)
-                        .onFailure { error = it.message ?: context.getString(R.string.together_unreachable) }
+                        .onFailure { error = it.message ?: unreachable }
                     busy = false
                 }
             },
@@ -293,6 +298,7 @@ private fun JoinInvite(invite: RoomInvite) {
     // Asked once, before the first room: without it the others see the phone's model.
     val askName = remember { Together.needsName() }
     var name by rememberSaveable { mutableStateOf("") }
+    val unreachable = stringResource(R.string.together_unreachable)
     LaunchedEffect(invite) {
         Together.preview(invite).onSuccess { preview = it }.onFailure { failed = it.message }
     }
@@ -357,7 +363,7 @@ private fun JoinInvite(invite: RoomInvite) {
                 scope.launch {
                     Together.join(invite)
                         .onSuccess { TogetherInvite.handled() }
-                        .onFailure { failed = it.message ?: context.getString(R.string.together_unreachable) }
+                        .onFailure { failed = it.message ?: unreachable }
                     busy = false
                 }
             },
@@ -394,11 +400,12 @@ private fun RoomPage(model: MeloModel, room: Together.State) {
         }
     }
 
+    val shareText = stringResource(R.string.together_share_text, room.name.ifBlank { code }, webLink)
     // Bring people in: a link anywhere, a tap in the room, a code on a camera.
     Row(horizontalArrangement = Arrangement.spacedBy(MeloLayout.Space2)) {
         ActionPill(MeloIcons.Share, stringResource(R.string.together_share_link), Modifier.weight(1f)) {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(Intent.EXTRA_TEXT, context.getString(R.string.together_share_text, room.name.ifBlank { code }, webLink))
+                .putExtra(Intent.EXTRA_TEXT, shareText)
             context.startActivity(Intent.createChooser(send, null))
         }
         if (TogetherNfc.available(context)) {
@@ -643,32 +650,33 @@ private fun ToggleRow(title: String, note: String, checked: Boolean, onChange: (
 private fun CodeBadge(code: String, modifier: Modifier = Modifier) {
     Text(
         code.chunked(3).joinToString(" "),
-        fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 26.sp, letterSpacing = 3.sp,
+        fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = `in`.melo.ui.theme.meloTextSize(26.sp, androidx.compose.material3.MaterialTheme.typography.headlineMedium), letterSpacing = 3.sp,
         color = MaterialTheme.colorScheme.label,
-        modifier = modifier.clip(MeloLayout.CardShape).background(MaterialTheme.colorScheme.controlFill)
+        modifier = modifier.meloTagSurface(MeloLayout.CardShape)
             .padding(horizontal = MeloLayout.Space4, vertical = MeloLayout.Space2),
     )
 }
 
 @Composable
 private fun ActionPill(icon: androidx.compose.ui.graphics.vector.ImageVector?, label: String, modifier: Modifier, selected: Boolean = false, onClick: () -> Unit) {
-    val fill by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.controlFill, label = "pill")
-    val ink = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.label
-    Row(
-        modifier.heightIn(min = 48.dp).clip(MeloLayout.PillShape).background(fill).clickable(onClick = onClick).padding(horizontal = MeloLayout.Space4),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
-    ) {
-        if (icon != null) Icon(icon, null, tint = ink, modifier = Modifier.size(MeloLayout.IconMedium))
-        else Icon(meloPainter(R.drawable.rounded_nfc_24), null, tint = ink, modifier = Modifier.size(MeloLayout.IconMedium))
-        Spacer(Modifier.size(MeloLayout.Space2))
-        Text(label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
+    // The theme's own button: filled while chosen, the grey one otherwise.
+    MeloButton(
+        text = label,
+        onClick = onClick,
+        modifier = modifier,
+        icon = icon,
+        leadingContent = if (icon != null) null else {
+            { Icon(meloPainter(R.drawable.rounded_nfc_24), null, modifier = Modifier.size(MeloLayout.IconMedium)) }
+        },
+        size = MeloButtonSize.Medium,
+        style = if (selected) MeloButtonStyle.Primary else MeloButtonStyle.Tonal,
+    )
 }
 
 @Composable
 private fun Hint(icon: Int, text: String, action: String, onAction: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(MeloLayout.CardShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
+        Modifier.fillMaxWidth().meloPanel(MeloLayout.CardShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
             .padding(MeloLayout.Space4),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MeloLayout.Space3),
     ) {
@@ -688,7 +696,7 @@ private fun Avatar(name: String, url: String?, online: Boolean) {
         // Presence: green while the device holds its connection, grey while it is away.
         Box(
             Modifier.align(Alignment.BottomEnd).size(12.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).padding(2.dp)
-                .clip(CircleShape).background(if (online) Color(0xFF34C759) else MaterialTheme.colorScheme.secondaryLabel),
+                .clip(CircleShape).background(if (online) `in`.melo.ui.theme.meloPositiveColor else MaterialTheme.colorScheme.secondaryLabel),
         )
     }
 }
@@ -738,7 +746,7 @@ private fun RoomListingRow(listing: RoomListing, onClick: () -> Unit) {
 
 @Composable
 private fun SmallIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
-    Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    `in`.melo.presentation.components.MeloRowIconButton(onClick = onClick) {
         Icon(icon, description, tint = MaterialTheme.colorScheme.secondaryLabel, modifier = Modifier.size(20.dp))
     }
 }
@@ -763,11 +771,11 @@ private fun SizeRow(value: Int, min: Int, onChange: (Int) -> Unit) {
 
 @Composable
 private fun StepButton(symbol: String, description: String, enabled: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.controlFill)
-            .clickable(enabled = enabled, onClickLabel = description, onClick = onClick)
-            .semantics { contentDescription = description },
-        contentAlignment = Alignment.Center,
+    // The theme's grey round button, as every other round button in a sheet.
+    `in`.melo.presentation.components.MeloTonalIconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.semantics { contentDescription = description },
     ) {
         Text(symbol, style = MaterialTheme.typography.titleLarge,
             color = if (enabled) MaterialTheme.colorScheme.label else MaterialTheme.colorScheme.secondaryLabel.copy(alpha = 0.4f))

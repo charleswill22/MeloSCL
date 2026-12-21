@@ -49,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import `in`.melo.presentation.components.meloPanel
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -192,18 +193,12 @@ fun LibrarySortBottomSheet(
 
                     Surface(
                         //shape = MaterialTheme.shapes.extraLarge,
-                        color = containerColor,
+                        color = androidx.compose.ui.graphics.Color.Transparent,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 0.dp)
-                            .clip(
-                                shape = RoundedCornerShape(
-                                    topStart = 8.dp,
-                                    topEnd = 8.dp,
-                                    bottomStart = 8.dp,
-                                    bottomEnd = 8.dp
-                                )
-                            )
+                            .meloPanel(RoundedCornerShape(MeloLayout.CornerArtwork), containerColor)
+                            .clip(RoundedCornerShape(MeloLayout.CornerArtwork))
                             .selectable(
                                 selected = isSelected,
                                 onClick = {
@@ -334,7 +329,7 @@ private fun LibrarySheetSortDirectionCard(
         modifier = modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.72f)
-            .clip(AbsoluteSmoothCornerShape(18.dp, 60))
+            .clip(`in`.melo.ui.theme.meloSmoothShape(18.dp, 60))
             .background(containerColor)
             .clickable(enabled = enabled, onClick = onClick)
     ) {
@@ -398,7 +393,7 @@ internal fun LibrarySheetToggleCard(
             .fillMaxWidth()
             .padding(horizontal = 0.dp)
             .clip(
-                AbsoluteSmoothCornerShape(
+                (if (`in`.melo.ui.theme.MeloDesign.material) `in`.melo.ui.theme.materialCornerShape(boxCornerRadius) else `in`.melo.ui.theme.meloSquircle(
                     cornerRadiusBL = boxCornerRadius,
                     smoothnessAsPercentBR = 60,
                     cornerRadiusTR = boxCornerRadius,
@@ -407,7 +402,7 @@ internal fun LibrarySheetToggleCard(
                     smoothnessAsPercentBL = 60,
                     cornerRadiusBR = boxCornerRadius,
                     smoothnessAsPercentTR = 60
-                )
+                ))
             )
             .background(color = boxBackgroundColor)
             .clickable(onClick = { onCheckedChange(!checked) })
@@ -484,9 +479,10 @@ fun PlaylistSortBottomSheet(
                 options.forEach { (option, label) ->
                     val isSelected = option == selected
                     Surface(
-                        color = if (isSelected) MaterialTheme.colorScheme.selectedFill else MaterialTheme.colorScheme.controlFill,
+                        color = androidx.compose.ui.graphics.Color.Transparent,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .meloPanel(MeloLayout.ArtworkShape, if (isSelected) MaterialTheme.colorScheme.selectedFill else MaterialTheme.colorScheme.controlFill)
                             .clip(MeloLayout.ArtworkShape)
                             .selectable(selected = isSelected, onClick = { onSelected(option) }, role = Role.RadioButton)
                             .semantics { this.selected = isSelected }

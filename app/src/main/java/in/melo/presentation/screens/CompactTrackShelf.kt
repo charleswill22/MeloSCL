@@ -107,7 +107,7 @@ private fun CompactTrackRow(track: Music, onClick: () -> Unit, onOptions: () -> 
                 Text(track.subtitle, style = MaterialTheme.typography.bodyMedium,
                     color = colors.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = onOptions, modifier = Modifier.size(MeloLayout.ControlSize)) {
+            `in`.melo.presentation.components.MeloRowIconButton(onClick = onOptions, modifier = Modifier.size(MeloLayout.ControlSize)) {
                 Icon(MeloIcons.MoreHoriz, stringResource(R.string.player_cd_more_options),
                     tint = colors.label, modifier = Modifier.size(MeloLayout.IconMedium))
             }

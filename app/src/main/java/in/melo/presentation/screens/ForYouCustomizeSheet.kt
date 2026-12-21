@@ -11,6 +11,7 @@ package `in`.melo.presentation.screens
 import `in`.melo.presentation.components.meloPageGlass
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -80,10 +81,8 @@ internal data class ForYouSectionEntry(
     val shown: Boolean,
 )
 
-private val GroupShape = RoundedCornerShape(MeloLayout.CornerGroup)
-private val ThumbShape = RoundedCornerShape(MeloLayout.CornerControl)
-private val RemoveRed = Color(0xFFFF3B30)
-private val AddGreen = Color(0xFF34C759)
+private val GroupShape get() = RoundedCornerShape(MeloLayout.CornerGroup)
+private val ThumbShape get() = RoundedCornerShape(MeloLayout.CornerControl)
 
 /**
  * Lists the For You sections the way an inset grouped list does: the shown ones
@@ -161,7 +160,7 @@ internal fun ForYouCustomizeSheet(
                                     lifted = dragging,
                                     toggle = {
                                         ToggleButton(
-                                            color = RemoveRed,
+                                            color = `in`.melo.ui.theme.meloDestructiveColor,
                                             label = stringResource(R.string.for_you_hide_section, entry.title),
                                             plus = false,
                                         ) {
@@ -205,7 +204,7 @@ internal fun ForYouCustomizeSheet(
                                 lifted = false,
                                 toggle = {
                                     ToggleButton(
-                                        color = AddGreen,
+                                        color = `in`.melo.ui.theme.meloPositiveColor,
                                         label = stringResource(R.string.for_you_show_section, entry.title),
                                         plus = true,
                                     ) {
@@ -230,7 +229,7 @@ internal fun ForYouCustomizeSheet(
             SectionGroup {
                 Text(
                     stringResource(R.string.for_you_reset),
-                    color = RemoveRed,
+                    color = `in`.melo.ui.theme.meloDestructiveColor,
                     style = MaterialTheme.typography.bodyLarge,
                     textAlign = TextAlign.Center,
                     modifier = Modifier
@@ -343,13 +342,19 @@ private fun ToggleButton(color: Color, label: String, plus: Boolean, onClick: ()
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(24.dp)
+            .then(
+                // Neo-Brutalism outlines it in ink, as every other control there is.
+                if (`in`.melo.ui.theme.isBrutalDesign()) Modifier.border(`in`.melo.ui.theme.BrutalTokens.Rule, `in`.melo.ui.theme.brutalInk(), CircleShape)
+                else Modifier,
+            )
             .clip(CircleShape)
             .background(color)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
     ) {
-        Box(Modifier.width(11.dp).height(2.dp).background(Color.White, CircleShape))
-        if (plus) Box(Modifier.width(2.dp).height(11.dp).background(Color.White, CircleShape))
+        val mark = `in`.melo.ui.theme.meloOnStatusColor
+        Box(Modifier.width(11.dp).height(2.dp).background(mark, CircleShape))
+        if (plus) Box(Modifier.width(2.dp).height(11.dp).background(mark, CircleShape))
     }
 }
 

@@ -79,7 +79,7 @@ import `in`.melo.ui.theme.MeloAlpha
 /* Full-art recommendation cards and a scannable Recents feed using Melo data and actions. */
 
 private const val TOP_PICK_RATIO = 0.75f
-private val TOP_PICK_SHAPE = MeloLayout.CardShape
+private val TOP_PICK_SHAPE get() = MeloLayout.CardShape
 /** Decode size for For You cards (max ~300dp wide); large enough for xxhdpi without a scroll hitch. */
 private val TOP_PICK_ART_SIZE = coil.size.Size(480, 640)
 
@@ -193,7 +193,7 @@ private fun ForYouPlaylistCard(
     val interactions = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
-            .homePress(interactions)
+            .homePress(interactions, TOP_PICK_SHAPE)
             .aspectRatio(TOP_PICK_RATIO)
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress, interactionSource = interactions)
             .clip(TOP_PICK_SHAPE)
@@ -266,7 +266,7 @@ private fun ForYouRadioCard(
     val interactions = remember { MutableInteractionSource() }
     val gradients = LocalHomeGradients.current
     Box(
-        modifier.aspectRatio(TOP_PICK_RATIO).homePress(interactions)
+        modifier.aspectRatio(TOP_PICK_RATIO).homePress(interactions, TOP_PICK_SHAPE)
             .clip(TOP_PICK_SHAPE).background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .artworkRim(TOP_PICK_SHAPE, glass = true)
             .combinedClickable(role = Role.Button, interactionSource = interactions, indication = null, onClick = onClick),
@@ -301,7 +301,7 @@ private fun ForYouMoodCard(mood: HomeMood, modifier: Modifier, onClick: () -> Un
     val foreground = artworkForeground()
     val interactions = remember { MutableInteractionSource() }
     Box(
-        modifier.aspectRatio(TOP_PICK_RATIO).homePress(interactions).clip(TOP_PICK_SHAPE)
+        modifier.aspectRatio(TOP_PICK_RATIO).homePress(interactions, TOP_PICK_SHAPE).clip(TOP_PICK_SHAPE)
             .artworkRim(TOP_PICK_SHAPE, glass = true)
             .combinedClickable(role = Role.Button, interactionSource = interactions, indication = null, onClick = onClick),
     ) {
@@ -334,7 +334,7 @@ private fun FindYourMood(moods: List<HomeMood>, onMoodClick: (HomeMood) -> Unit,
             items(moods, key = { it.name }) { mood ->
                 val interactions = remember { MutableInteractionSource() }
                 Box(
-                    Modifier.width(154.dp).aspectRatio(1.15f).homePress(interactions)
+                    Modifier.width(154.dp).aspectRatio(1.15f).homePress(interactions, TOP_PICK_SHAPE)
                         .clip(TOP_PICK_SHAPE).artworkOutline(TOP_PICK_SHAPE)
                         .combinedClickable(role = Role.Button, interactionSource = interactions, indication = null, onClick = { onMoodClick(mood) }),
                 ) {

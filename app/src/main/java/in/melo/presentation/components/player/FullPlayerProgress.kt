@@ -44,6 +44,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -366,8 +368,24 @@ internal fun EfficientSlider(
         }
     }
 
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        MaterialSeekBar(
+            valueState = valueState,
+            onValueChange = onValueChangeWithHaptics,
+            onValueCommit = onValueCommit,
+            activeTrackColor = activeTrackColor,
+            inactiveTrackColor = inactiveTrackColor,
+            interactionSource = interactionSource,
+            isPlaying = isPlaying && isVisible,
+            wavy = style == AppSettings.PROGRESS_WAVE,
+            trackEdgePadding = trackEdgePadding,
+        )
+        return
+    }
     // A thin bar with no thumb that swells under the finger (thumbColor and isPlaying are
-    // kept in the signature for callers but the bar has no thumb and no wave to drive).
+    // kept in the signature for callers but the bar has no thumb and no wave to drive). Under
+    // Neo-Brutalism the scrubber draws the theme's chunky outlined bar and knob itself, keeping
+    // the AutoMix window and blend pulse.
     MeloScrubber(
         value = { valueState.value },
         onValueChange = onValueChangeWithHaptics,
@@ -386,6 +404,77 @@ internal fun EfficientSlider(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp, horizontal = 0.dp)
+    )
+}
+
+/**
+ * The Google theme's seek bar: Material 3's slider, with its tall bar thumb, over Material's wavy
+ * progress track while a song plays (the wave flattens when paused or with reduced motion, and
+ * gives way to the plain track under a finger).
+ */
+@OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
+)
+@Composable
+private fun MaterialSeekBar(
+    valueState: androidx.compose.runtime.State<Float>,
+    onValueChange: (Float) -> Unit,
+    onValueCommit: (Float) -> Unit,
+    activeTrackColor: Color,
+    inactiveTrackColor: Color,
+    interactionSource: MutableInteractionSource,
+    isPlaying: Boolean,
+    wavy: Boolean,
+    trackEdgePadding: Dp,
+) {
+    val reduceMotion = `in`.melo.presentation.utils.LocalReducedMotion.current
+    val colors = androidx.compose.material3.SliderDefaults.colors(
+        thumbColor = activeTrackColor,
+        activeTrackColor = activeTrackColor,
+        inactiveTrackColor = inactiveTrackColor,
+    )
+    val label = androidx.compose.ui.res.stringResource(`in`.melo.R.string.lyrics_playback_position)
+    val latestChange by androidx.compose.runtime.rememberUpdatedState(onValueChange)
+    val latestCommit by androidx.compose.runtime.rememberUpdatedState(onValueCommit)
+    val state = remember { androidx.compose.material3.SliderState(value = valueState.value.coerceIn(0f, 1f)) }
+    // Playback moves the bar; a finger on it holds it where the finger is.
+    androidx.compose.runtime.LaunchedEffect(state) {
+        androidx.compose.runtime.snapshotFlow { valueState.value }.collect {
+            if (!state.isDragging) state.value = it.coerceIn(0f, 1f)
+        }
+    }
+    androidx.compose.material3.Slider(
+        state = state,
+        onValueChange = { state.value = it; latestChange(it) },
+        onValueChangeFinished = { latestCommit(state.value) },
+        colors = colors,
+        interactionSource = interactionSource,
+        thumb = {
+            androidx.compose.material3.SliderDefaults.Thumb(
+                interactionSource = interactionSource,
+                colors = colors,
+            )
+        },
+        track = { sliderState ->
+            // The wave stays the same track while a finger is on it and only flattens, so the
+            // bar never jumps between a thin wave and a thick plain track mid drag.
+            if (wavy) {
+                androidx.compose.material3.LinearWavyProgressIndicator(
+                    progress = { sliderState.value },
+                    color = activeTrackColor,
+                    trackColor = inactiveTrackColor,
+                    amplitude = { if (isPlaying && !reduceMotion && !sliderState.isDragging) 1f else 0f },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                androidx.compose.material3.SliderDefaults.Track(sliderState = sliderState, colors = colors)
+            }
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = trackEdgePadding)
+            .semantics { contentDescription = label },
     )
 }
 

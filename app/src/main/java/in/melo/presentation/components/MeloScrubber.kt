@@ -189,6 +189,14 @@ fun MeloScrubber(
     }
 
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // Neo-Brutalism draws its own bar: a chunky pill outlined in ink on a small hard shadow, the
+    // accent up to the playhead and a round paper knob that grows under the finger. The glow and
+    // wave styles aren't offered there, so it is always this one.
+    val brutal = `in`.melo.ui.theme.isBrutalDesign()
+    val brutalScheme = MaterialTheme.colorScheme
+    val brutalInk = brutalScheme.outline
+    val brutalGround = brutalScheme.surfaceContainer
+    val brutalFill = brutalScheme.primary
     Canvas(
         modifier
             .fillMaxWidth()
@@ -260,6 +268,24 @@ fun MeloScrubber(
         val base = rendered.floatValue.coerceIn(0f, 1f)
         val position = base + (1f - base) * cover
         val mark = shownWindow?.takeIf { windowAlpha > 0f }
+        if (brutal) {
+            drawBrutalBar(
+                inset = inset,
+                width = width,
+                position = position,
+                swell = swell,
+                rtl = rtl,
+                ink = brutalInk,
+                ground = brutalGround,
+                fill = if (touching) brutalFill
+                else mixPulse?.let { brutalFill.copy(alpha = it.alpha(brutalFill.alpha)) } ?: brutalFill,
+            ) { top, height ->
+                mark?.let {
+                    drawTransitionWindow(it, windowAlpha, brutalFill.copy(alpha = 0.5f), inset, width, top, height, mirrored = rtl)
+                }
+            }
+            return@Canvas
+        }
         if (glow || wave) {
             // The styles' own colours carry the pulse as one layer's opacity.
             val layerAlpha = if (touching) 1f else mixPulse?.alpha(1f, restShare = StylePulseRest) ?: 1f
@@ -296,6 +322,57 @@ fun MeloScrubber(
 }
 
 /**
+ * Neo-Brutalism's bar, drawn by [MeloScrubber]: a [BrutalBarHeight] pill on a hard shadow, the
+ * [ground] behind the [fill] up to [position], outlined in [ink], and a knob at the playhead that
+ * grows by [swell]. [underFill] draws between the ground and the fill (the AutoMix window).
+ */
+private fun DrawScope.drawBrutalBar(
+    inset: Float,
+    width: Float,
+    position: Float,
+    swell: Float,
+    rtl: Boolean,
+    ink: Color,
+    ground: Color,
+    fill: Color,
+    underFill: DrawScope.(top: Float, height: Float) -> Unit,
+) {
+    if (width <= 0f) return
+    val height = BrutalBarHeight.toPx()
+    val top = (size.height - height) / 2f
+    val radius = CornerRadius(height / 2f)
+    val border = `in`.melo.ui.theme.BrutalTokens.Border.toPx()
+    val shadow = `in`.melo.ui.theme.BrutalTokens.ShadowSmall.toPx()
+    drawRoundRect(ink, Offset(inset + shadow, top + shadow), Size(width, height), radius)
+    drawRoundRect(ground, Offset(inset, top), Size(width, height), radius)
+    underFill(top, height)
+    val filled = width * position.coerceIn(0f, 1f)
+    if (filled > 0f) {
+        val left = if (rtl) inset + width - filled else inset
+        clipRect(left = left, right = left + filled) {
+            drawRoundRect(fill, Offset(inset, top), Size(width, height), radius)
+        }
+    }
+    drawRoundRect(
+        ink,
+        Offset(inset + border / 2f, top + border / 2f),
+        Size(width - border, height - border),
+        CornerRadius((height - border) / 2f),
+        style = androidx.compose.ui.graphics.drawscope.Stroke(border),
+    )
+    val knob = (BrutalKnobRadius + (BrutalKnobHeldRadius - BrutalKnobRadius) * swell).toPx()
+    val playhead = if (rtl) inset + width - filled else inset + filled
+    val centre = Offset(playhead.coerceIn(inset + knob, (inset + width - knob).coerceAtLeast(inset + knob)), size.height / 2f)
+    drawCircle(ink, knob, centre + Offset(shadow, shadow))
+    drawCircle(ground, knob, centre)
+    drawCircle(ink, knob - border / 2f, centre, style = androidx.compose.ui.graphics.drawscope.Stroke(border))
+}
+
+private val BrutalBarHeight = 12.dp
+private val BrutalKnobRadius = 10.dp
+private val BrutalKnobHeldRadius = 13.dp
+
+/**
  * What the Glow and Wave styles animate, read only in draw. [flare] is the glow's light
  * (out while held or paused), [held] how far a finger has the bar, [lit] the white end
  * lit by the music, [breath] its slow swell; [time] and [waveSwell] drive the waves,
@@ -321,7 +398,7 @@ private fun rememberStyleMotion(glow: Boolean, wave: Boolean, touching: Boolean,
         )
     }
     LaunchedEffect(glow, touching) {
-        if (glow) motion.held.animateTo(if (touching) 1f else 0f, tween(220, easing = FastOutSlowInEasing))
+        if (glow) motion.held.animateTo(if (touching) 1f else 0f, tween(MeloMotion.Standard, easing = FastOutSlowInEasing))
     }
     LaunchedEffect(glow, touching, playing) {
         if (glow) motion.lit.animateTo(if (playing || touching) 1f else 0f, tween(700, easing = FastOutSlowInEasing))
@@ -330,7 +407,7 @@ private fun rememberStyleMotion(glow: Boolean, wave: Boolean, touching: Boolean,
         if (glow && playing && animate) {
             motion.breath.animateTo(GlowBreathLow, infiniteRepeatable(tween(GlowBreathMs, easing = FastOutSlowInEasing), RepeatMode.Reverse))
         } else {
-            motion.breath.animateTo(1f, tween(400))
+            motion.breath.animateTo(1f, tween(MeloMotion.Slow))
         }
     }
     LaunchedEffect(wave, playing, animate) {

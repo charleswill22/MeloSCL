@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.screens
 
+import `in`.melo.ui.theme.MeloMotion
 import `in`.melo.ui.glass.MeloSlider
 import `in`.melo.ui.glass.MeloSwitch
 import `in`.melo.presentation.icons.MeloIcons
@@ -23,6 +24,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateIntAsState // Added
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -199,12 +201,12 @@ fun EqualizerScreen(
     
     val contentAlpha by transition.animateFloat(
         label = "ContentAlpha",
-        transitionSpec = { tween(durationMillis = 500) }
+        transitionSpec = { tween(durationMillis = MeloMotion.Slow) }
     ) { if (it) 1f else 0f }
     
     val contentOffset by transition.animateDp(
         label = "ContentOffset",
-        transitionSpec = { tween(durationMillis = 400, easing = FastOutSlowInEasing) }
+        transitionSpec = { tween(durationMillis = MeloMotion.Slow, easing = FastOutSlowInEasing) }
     ) { if (it) 0.dp else 40.dp }
     
     val density = LocalDensity.current
@@ -390,27 +392,39 @@ fun EqualizerScreen(
                     label = "PowerButtonShape"
                 )
 
-                FilledIconToggleButton(
-                    checked = isEnabled,
-                    onCheckedChange = { equalizerViewModel.toggleEqualizer() },
-                    shape = RoundedCornerShape(powerButtonCorner),
-                    colors = IconButtonDefaults.filledIconToggleButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        checkedContainerColor = MaterialTheme.colorScheme.primary,
-                        checkedContentColor = MaterialTheme.colorScheme.onPrimary
-                    )
-                ) {
-                    Icon(
-                        imageVector = MeloIcons.PowerSettingsNew,
-                        contentDescription = if (isEnabled) {
-                            stringResource(R.string.equalizer_disable_cd)
-                        } else {
-                            stringResource(R.string.equalizer_enable_cd)
-                        }
-                    )
+                if (`in`.melo.ui.theme.isMaterialDesign()) {
+                    FilledIconToggleButton(
+                        checked = isEnabled,
+                        onCheckedChange = { equalizerViewModel.toggleEqualizer() },
+                        shape = RoundedCornerShape(powerButtonCorner),
+                        colors = IconButtonDefaults.filledIconToggleButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            checkedContainerColor = MaterialTheme.colorScheme.primary,
+                            checkedContentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        Icon(
+                            imageVector = MeloIcons.PowerSettingsNew,
+                            contentDescription = if (isEnabled) {
+                                stringResource(R.string.equalizer_disable_cd)
+                            } else {
+                                stringResource(R.string.equalizer_enable_cd)
+                            }
+                        )
+                    }
+                    
+                } else {
+                    // Melo, Apple and Neo-Brutalism: the theme's round buttons, filled while on.
+                    val powerLabel = stringResource(if (isEnabled) R.string.equalizer_disable_cd else R.string.equalizer_enable_cd)
+                    val powerIcon: @Composable () -> Unit = { Icon(MeloIcons.PowerSettingsNew, contentDescription = powerLabel) }
+                    if (isEnabled) {
+                        `in`.melo.presentation.components.MeloFilledIconButton(onClick = { equalizerViewModel.toggleEqualizer() }, content = powerIcon)
+                    } else {
+                        `in`.melo.presentation.components.MeloTonalIconButton(onClick = { equalizerViewModel.toggleEqualizer() }, content = powerIcon)
+                    }
                 }
-                
+
                 Spacer(modifier = Modifier.width(12.dp))
             }
         )
@@ -534,111 +548,40 @@ private fun BandSlidersSection(
                  val isCustomOrSaved = editingPresetName != null || currentPreset.name == "custom" || currentPreset.isCustom
                  val displayLabel = editingPresetName ?: currentPreset.displayName
                  
-                 Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = CircleShape,
-                    onClick = onPresetsListClick,
-                    enabled = isCustomOrSaved 
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = displayLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            fontWeight = FontWeight.Bold
-                        )
-                        
-                        if (isCustomOrSaved) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Icon(
-                                imageVector = MeloIcons.ExpandMore,
-                                contentDescription = stringResource(R.string.equalizer_presets_cd),
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                        }
-                    }
-                }
-                
-                if (currentPreset.name == "custom" && editingPresetName == null) {
-                     Surface(
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                        shape = CircleShape,
-                        onClick = onSaveClick
-                    ) {
-                          Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                             Icon(
-                                 imageVector = MeloIcons.Save,
-                                 contentDescription = null,
-                                 modifier = Modifier.size(20.dp),
-                                 tint = MaterialTheme.colorScheme.onTertiaryContainer
-                             )
-                             Spacer(modifier = Modifier.width(MeloLayout.Space2))
-                             Text(
-                                 text = stringResource(R.string.common_save),
-                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                 fontWeight = FontWeight.Bold
-                             )
-                          }
-                     }
-                }
-                
-                if (editingPresetName != null) {
-                    // Update Option
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = CircleShape,
-                        onClick = onUpdateClick
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = MeloIcons.Save,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Spacer(modifier = Modifier.width(MeloLayout.Space2))
-                            Text(
-                                text = stringResource(R.string.equalizer_action_update),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
+                 // The theme's own buttons: the preset as a pull-down, Save and Update beside it.
+                 `in`.melo.presentation.components.MeloButton(
+                     text = displayLabel,
+                     // A built-in preset is only named here; the custom ones open the list.
+                     onClick = { if (isCustomOrSaved) onPresetsListClick() },
+                     size = `in`.melo.presentation.components.MeloButtonSize.Medium,
+                     style = `in`.melo.presentation.components.MeloButtonStyle.Tonal,
+                     trailingIcon = if (isCustomOrSaved) MeloIcons.ExpandMore else null,
+                 )
 
-                    // Save New Option
-                    Surface(
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                        shape = CircleShape,
-                        onClick = onSaveClick
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = MeloIcons.Save,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
-                            Spacer(modifier = Modifier.width(MeloLayout.Space2))
-                            Text(
-                                text = stringResource(R.string.equalizer_action_save_new),
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
+                 if (currentPreset.name == "custom" && editingPresetName == null) {
+                     `in`.melo.presentation.components.MeloButton(
+                         text = stringResource(R.string.common_save),
+                         onClick = onSaveClick,
+                         icon = MeloIcons.Save,
+                         size = `in`.melo.presentation.components.MeloButtonSize.Medium,
+                     )
+                 }
+
+                 if (editingPresetName != null) {
+                     `in`.melo.presentation.components.MeloButton(
+                         text = stringResource(R.string.equalizer_action_update),
+                         onClick = onUpdateClick,
+                         icon = MeloIcons.Save,
+                         size = `in`.melo.presentation.components.MeloButtonSize.Medium,
+                     )
+                     `in`.melo.presentation.components.MeloButton(
+                         text = stringResource(R.string.equalizer_action_save_new),
+                         onClick = onSaveClick,
+                         icon = MeloIcons.Save,
+                         size = `in`.melo.presentation.components.MeloButtonSize.Medium,
+                         style = `in`.melo.presentation.components.MeloButtonStyle.Tonal,
+                     )
+                 }
             }
             
             Spacer(modifier = Modifier.height(MeloLayout.Space3))
@@ -872,6 +815,13 @@ private fun VerticalBandSlider(
         Box(
             modifier = Modifier
                 .size(38.dp)
+                .then(
+                    if (`in`.melo.ui.theme.isBrutalDesign()) {
+                        Modifier.border(`in`.melo.ui.theme.BrutalTokens.Rule, `in`.melo.ui.theme.brutalInk(), CircleShape)
+                    } else {
+                        Modifier
+                    },
+                )
                 .clip(CircleShape)
                 .background(
                     if (isEnabled) MaterialTheme.colorScheme.primaryContainer
@@ -963,7 +913,9 @@ private fun CustomVerticalSlider(
     
     // Create the Path
     val starShape = remember { `in`.melo.utils.shapes.RoundedStarShape(sides = 8, curve = 0.1) }
-    val finalShape = thumbShape ?: starShape
+    // The rounded star is Material Expressive's; the other themes keep a round thumb, as their own sliders have.
+    val finalShape = thumbShape ?: if (`in`.melo.ui.theme.isMaterialDesign()) starShape else CircleShape
+    val brutalInk = if (`in`.melo.ui.theme.isBrutalDesign()) `in`.melo.ui.theme.brutalInk() else null
     
     val thumbPath = remember(thumbSizePx, finalShape) {
         val outline = finalShape.createOutline(
@@ -1000,6 +952,14 @@ private fun CustomVerticalSlider(
         androidx.compose.foundation.Canvas(
             modifier = Modifier
                 .fillMaxSize()
+                // Neo-Brutalism outlines a full-width track in ink, as its other controls are.
+                .then(
+                    if (brutalInk != null && trackThickness == androidx.compose.ui.unit.Dp.Unspecified) {
+                        Modifier.border(`in`.melo.ui.theme.BrutalTokens.Border, brutalInk, MeloLayout.PillShape)
+                    } else {
+                        Modifier
+                    },
+                )
                 .clip(MeloLayout.PillShape)
                 .pointerInput(enabled, valueRange.start, valueRange.endInclusive, safeTrackHeight, heightPx) {
                     if (!enabled) return@pointerInput
@@ -1251,7 +1211,8 @@ private fun EffectCard(
                         valueRange = valueRange,
                         activeTrackColor = if (isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = MeloAlpha.Disabled),
                         thumbColor = if (isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        waveAmplitude = 3.dp
+                        // The wave is Material Expressive's; the other themes keep a plain arc.
+                        waveAmplitude = if (`in`.melo.ui.theme.isMaterialDesign()) 3.dp else 0.dp
                     )
                     
                     // Percentage Text
@@ -1291,7 +1252,7 @@ private fun UnsupportedEffectCard(
         shape = MeloLayout.PanelShape
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            IconButton(
+            `in`.melo.presentation.components.MeloRowIconButton(
                 onClick = onDismiss,
                 modifier = Modifier.align(Alignment.TopEnd)
             ) {
@@ -1372,7 +1333,7 @@ private fun UnsupportedEffectRow(
                     color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = MeloAlpha.Secondary)
                 )
             }
-            IconButton(onClick = onDismiss) {
+            `in`.melo.presentation.components.MeloRowIconButton(onClick = onDismiss) {
                 Icon(
                     imageVector = MeloIcons.Close,
                     contentDescription = stringResource(R.string.common_dismiss),

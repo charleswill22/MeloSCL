@@ -278,8 +278,8 @@
     <string name="queue_recommendations_no_new">No new recommendations were found. Try again.</string>
     <string name="queue_tracks_empty">Queue is empty for now.</string>
     <plurals name="queue_tracks_lined_up">
-        <item quantity="one">1 track lined up.</item>
-        <item quantity="other">%d tracks lined up.</item>
+        <item quantity="one">1 track lined up</item>
+        <item quantity="other">%d tracks lined up</item>
     </plurals>
     <string name="search_action_clear_all">Clear all</string>
     <string name="search_artist_kind">Artist</string>
@@ -291,6 +291,9 @@
     <string name="search_no_results_for_query">No results for \"%1$s\"</string>
     <string name="search_nothing_found">Nothing found</string>
     <string name="search_playlist_kind">Playlist</string>
+    <string name="search_filter_videos">Videos</string>
+    <string name="search_top_result">Top result</string>
+    <string name="search_result_video">Video</string>
     <string name="search_placeholder">Search…</string>
     <string name="search_recent_searches">Recent searches</string>
     <string name="search_try_different_or_filters">Try a different search term or check your filters.</string>
@@ -300,18 +303,17 @@
     <string name="settings_app_language_subtitle">Choose the language used across Melo.</string>
     <string name="settings_app_theme_title">Theme</string>
     <string name="settings_app_theme_subtitle">Use your system setting or choose light or dark mode.</string>
+    <string name="settings_app_theme_subtitle_vibrant">Use your system setting or choose light or dark mode. Vibrant colours the app from the song that is playing.</string>
     <string name="settings_auto_rotate_patterns_subtitle">Cycle through collage patterns each time you visit Home.</string>
     <string name="settings_auto_rotate_patterns_title">Rotate patterns</string>
     <string name="settings_carousel_style_title">Carousel style</string>
     <string name="settings_carousel_style_subtitle">Choose how many neighboring covers peek into the player.</string>
-    <string name="settings_category_appearance_subtitle">App icon, theme, player, lyrics, lists and navigation bar</string>
+    <string name="settings_category_appearance_subtitle">App icon, theme and lists</string>
     <string name="settings_category_appearance_title">Appearance</string>
     <string name="settings_category_backup_title">Backup &amp; Restore</string>
-    <string name="settings_category_behavior_subtitle">Start tab, gestures and haptics</string>
-    <string name="settings_category_behavior_title">General</string>
     <string name="settings_category_equalizer_subtitle">Sound and presets</string>
     <string name="settings_category_equalizer_title">Equalizer</string>
-    <string name="settings_category_playback_subtitle">Sound, equalizer, queue, background playback and lyrics</string>
+    <string name="settings_category_playback_subtitle">Sound, equalizer, transitions, queue and background playback</string>
     <string name="settings_category_playback_title">Playback</string>
     <string name="settings_collage_pattern_title">Collage pattern</string>
     <string name="settings_collage_pattern_subtitle">Choose the pattern behind your pinned Home items.</string>
@@ -335,10 +337,16 @@
     <string name="settings_keep_playing_title">Keep playing after closing</string>
     <string name="settings_language_system">System default</string>
     <string name="settings_lyrics_screen_section">Lyrics Screen</string>
-    <string name="settings_navbar_style_title">Navigation bar style</string>
-    <string name="settings_navbar_style_subtitle">Choose a floating bar or one that spans the screen.</string>
     <string name="settings_navigation_bar_section">Navigation Bar</string>
     <string name="settings_now_playing_section">Now Playing</string>
+    <string name="settings_preview_caption">Preview</string>
+    <string name="settings_preview_player_description">Preview of the player with these settings</string>
+    <string name="settings_preview_hide">Hide preview</string>
+    <string name="settings_preview_show">Show preview</string>
+    <string name="settings_preview_sample_title">Sample song</string>
+    <string name="settings_preview_sample_artist">Melo</string>
+    <string name="settings_preview_page_description">A Library page with these settings</string>
+    <string name="settings_preview_home_description">Home with these Speed Dial and tab bar settings</string>
     <string name="settings_player_artwork_gradient_title">Player artwork gradient</string>
     <string name="settings_player_artwork_gradient_subtitle">Blend the cover’s colors behind the player</string>
     <string name="settings_player_backdrop_title">Player background</string>
@@ -366,8 +374,6 @@
     <string name="settings_show_queue_history_title">Show queue history</string>
     <string name="settings_autoplay_similar_subtitle">Keep playing related songs when the queue ends.</string>
     <string name="settings_autoplay_similar_title">Autoplay similar songs</string>
-    <string name="settings_show_scrollbar_subtitle">Quickly move through long lists.</string>
-    <string name="settings_show_scrollbar_title">Show the scrollbar</string>
     <string name="settings_tap_bg_closes_subtitle">Tap outside the player to close it.</string>
     <string name="settings_tap_bg_closes_title">Tap background closes player</string>
     <string name="settings_theme_dark">Dark Theme</string>
@@ -447,7 +453,6 @@
     <string name="settings_section_background">Background and headphones</string>
     <string name="settings_section_downloads">Downloads</string>
     <string name="settings_section_cache">Cache</string>
-    <string name="settings_section_home_style">Style</string>
     <string name="settings_section_links">Links</string>
     <string name="settings_downloads_clear_title">Remove all downloads?</string>
     <string name="settings_downloads_clear_text">%1$d tracks (%2$s) will be deleted from this device. You can download them again later.</string>
@@ -605,4 +610,14 @@
     <string name="playback_skipped_unavailable">Skipped “%1$s”: not available on YouTube</string>
     <string name="onboarding_consent_crash_reports">Crash reports go to Firebase Crashlytics so crashes get fixed. They hold no personal details, and you can turn them off in Settings › Privacy.</string>
     <string name="library_recently_added">Recently added</string>
+    <string name="settings_theme_vibrant">Vibrant</string>
+    <string name="settings_quick_theme_title">Quick theme</string>
+    <string name="settings_quick_theme_subtitle">Set the theme, style, tiles, tab bar and player look in one tap</string>
+    <string name="settings_quick_theme_melo">Melo</string>
+    <string name="settings_quick_theme_apple">Apple</string>
+    <string name="settings_quick_theme_google">Google</string>
+    <string name="settings_quick_theme_brutalism">Brutalist</string>
+    <string name="settings_quick_theme_custom">Custom</string>
+    <string name="mini_player_connecting_device">Connecting to device…</string>
+    <string name="mini_player_cd_cover">Cover of %1$s</string>
 </resources>

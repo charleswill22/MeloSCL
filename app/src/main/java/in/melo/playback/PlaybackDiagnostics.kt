@@ -34,6 +34,9 @@ internal object PlaybackDiagnostics : AnalyticsListener {
         val causes = generateSequence<Throwable>(error) { it.cause }.take(8).toList()
         val status = causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
         lastError = "$kind:${(error as? PlaybackException)?.errorCodeName.orEmpty()}:${causes.joinToString(">") { it.javaClass.simpleName }}:http=${status ?: 0}"
+        // Which way the player was stuck: buffering, playing without progress, past its end or held back.
+        causes.filterIsInstance<androidx.media3.common.util.StuckPlayerException>().firstOrNull()
+            ?.let { lastError += ":stuck=${it.stuckType}" }
         Log.w("MeloAudio", lastError!!)
         // Messages are Melo's own for these types; others may carry addresses.
         val reason = causes.lastOrNull { it is `in`.melo.data.SpotifyFailure || it is `in`.melo.data.youtube.YouTubeFailure }?.let { cause ->

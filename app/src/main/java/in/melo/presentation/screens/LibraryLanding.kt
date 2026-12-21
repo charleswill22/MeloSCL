@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.screens
 
+import androidx.compose.foundation.shape.CircleShape
 import `in`.melo.sharedui.components.longPressMenuClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -29,7 +30,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -180,12 +180,12 @@ private fun LandingCard(
     onLongPress: (Music) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
-    val shape = if (item.kind == MusicKind.Artist) CircleShape else RoundedCornerShape(10.dp)
+    val shape = if (item.kind == MusicKind.Artist) CircleShape else `in`.melo.ui.theme.meloRounded(10.dp)
     Column(
         horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
         modifier = Modifier
             .width(width)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(MeloLayout.CardShape)
             .longPressMenuClickable(
                 onClick = { onOpen(item) },
                 onLongClick = {

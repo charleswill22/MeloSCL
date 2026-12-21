@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.components.scoped
 
+import `in`.melo.ui.theme.MeloMotion
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -125,7 +126,7 @@ internal class MiniPlayerDismissGestureHandler(
                 offsetAnimatable.animateTo(
                     targetValue = targetDismissOffset,
                     animationSpec = tween(
-                        durationMillis = 200,
+                        durationMillis = MeloMotion.Standard,
                         easing = FastOutSlowInEasing
                     )
                 )
@@ -157,7 +158,7 @@ internal class MiniPlayerDismissGestureHandler(
         val next = accumulatedDragX < 0
         val exit = if (next) -screenWidthPx else screenWidthPx
         offsetJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            offsetAnimatable.animateTo(exit, tween(durationMillis = 160, easing = FastOutSlowInEasing))
+            offsetAnimatable.animateTo(exit, tween(durationMillis = MeloMotion.Fast, easing = FastOutSlowInEasing))
             onSwipeTrack(next)
             offsetAnimatable.snapTo(-exit * 0.6f)
             offsetAnimatable.animateTo(0f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow))

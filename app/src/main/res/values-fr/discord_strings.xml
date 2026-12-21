@@ -34,6 +34,7 @@
     <string name="discord_tap_to_sign_in">Touchez pour vous connecter avec Discord</string>
     <string name="discord_got_it">Compris</string>
     <string name="discord_token_rejected">Discord a refusé ce jeton.</string>
+    <string name="discord_sign_in_expired">Discord n’accepte plus cette connexion : votre profil n’affiche plus rien de Melo. Déconnectez-vous puis reconnectez-vous.</string>
     <string name="discord_status_dialog_message">Ce que votre compte affiche pendant la présence.</string>
     <string name="discord_activity_dialog_message">Le verbe affiché au-dessus de la carte.</string>
     <string name="discord_activity_name_message">Ce qui suit le verbe sur le profil. Laissez vide pour utiliser %1$s.</string>

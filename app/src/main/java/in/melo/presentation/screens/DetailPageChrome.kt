@@ -16,6 +16,7 @@
  */
 package `in`.melo.presentation.screens
 
+import `in`.melo.ui.theme.brutalSurface
 import `in`.melo.sharedui.adaptive.readableWidth
 import `in`.melo.ui.glass.surfaceEdgeColor
 import `in`.melo.ui.glass.solidControlGround
@@ -34,15 +35,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.graphics.SolidColor
 import kotlin.math.roundToInt
-import android.os.Build
-import coil.size.Size as CoilSize
-import `in`.melo.presentation.components.SmartImage
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.foundation.layout.fillMaxSize
 import `in`.melo.ui.glass.backdrop.backdrops.LayerBackdrop
 import `in`.melo.ui.glass.backdrop.backdrops.rememberLayerBackdrop
@@ -79,6 +71,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -90,6 +83,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import `in`.melo.ui.theme.brutalBox
+import `in`.melo.ui.glass.meloLightGlass
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -204,7 +199,7 @@ internal fun rememberPagePalette(imageUrl: String?, dark: Boolean): PagePalette 
  * The app's colour scheme with the page's colours laid over it, so the rows, buttons and text
  * already on the page take the cover's colour without each of them knowing about it.
  */
-internal fun ColorScheme.tintedBy(p: PagePalette): ColorScheme {
+internal fun ColorScheme.tintedBy(p: PagePalette, brutal: Boolean = false): ColorScheme {
     // Dark ink once it out-reads white: the crossover sits near relative luminance 0.18.
     val onAccent = if (p.accent.luminance() > 0.18f) Color(0xFF111111) else Color.White
     fun lift(amount: Float) = lerp(p.wash, p.onBackground, amount)
@@ -228,7 +223,15 @@ internal fun ColorScheme.tintedBy(p: PagePalette): ColorScheme {
         surfaceContainerHighest = lift(0.14f),
         outline = p.onBackgroundVariant.copy(alpha = 0.5f),
         outlineVariant = p.divider,
-    )
+    ).let { tinted ->
+        // Neo-Brutalism keeps its own marks on a cover-coloured page: solid ink borders and
+        // shadows in the page's own ink, and the yellow Play key with ink on it.
+        if (!brutal) tinted else tinted.copy(
+            outline = p.onBackground,
+            primaryContainer = primaryContainer,
+            onPrimaryContainer = onPrimaryContainer,
+        )
+    }
 }
 
 private const val PALETTE_PX = 128
@@ -376,6 +379,15 @@ private const val CHROME_TONE_MS = 320
 @Composable
 internal fun Modifier.headerGlass(shape: androidx.compose.ui.graphics.Shape = CircleShape): Modifier {
     // 1 when the ink is white (dark chrome), 0 when it is near-black.
+    // Material 3: a tonal container, no rim or sheen.
+    if (`in`.melo.ui.theme.isMaterialDesign()) return this.clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+    // Neo-Brutalism: a raised paper block, outlined in ink on a small hard shadow.
+    if (`in`.melo.ui.theme.isBrutalDesign()) return this.brutalSurface(
+        shape = shape,
+        fill = MaterialTheme.colorScheme.surfaceContainer,
+        borderColor = MaterialTheme.colorScheme.outline,
+        shadow = `in`.melo.ui.theme.BrutalTokens.ShadowSmall,
+    )
     val t = MaterialTheme.colorScheme.onSurface.luminance().coerceIn(0f, 1f)
     val edge = surfaceEdgeColor(dark = t > 0.5f)
     when (controlSurfaceStyle()) {
@@ -385,23 +397,40 @@ internal fun Modifier.headerGlass(shape: androidx.compose.ui.graphics.Shape = Ci
         MeloSurfaceStyle.FROST -> return this.clip(shape)
             .background(lerp(frostControlVeil(false), frostControlVeil(true), t))
             .border(0.5.dp, edge, shape)
-        MeloSurfaceStyle.GLASS -> Unit
+        // Glass: the same light glass as the round buttons on the page and in the top capsule,
+        // in the chrome's own tone, in place of a film painted for the header alone.
+        MeloSurfaceStyle.GLASS -> return this.meloLightGlass(shape, dark = t > 0.5f)
     }
-    val fill = lerp(Color.White.copy(alpha = 0.62f), Color.Black.copy(alpha = 0.30f), t)
-    val rim = Brush.verticalGradient(
-        listOf(
-            lerp(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.30f), t),
-            lerp(Color.Black.copy(alpha = 0.06f), Color.White.copy(alpha = 0.06f), t),
-        )
-    )
-    val sheen = Brush.verticalGradient(
-        0f to Color.White.copy(alpha = lerp(0.22f, 0.10f, t)),
-        0.55f to Color.Transparent,
-    )
-    return this.clip(shape).background(fill).background(sheen).border(BorderStroke(0.75.dp, rim), shape)
 }
 
 private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
+
+/**
+ * A header button's surface and press. Melo sinks the button and shades it under the finger;
+ * Material 3 keeps it still and ripples across [surface].
+ */
+@Composable
+private fun Modifier.headerPress(
+    dent: `in`.melo.ui.glass.PressDent,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    surface: @Composable Modifier.() -> Modifier,
+): Modifier =
+    if (`in`.melo.ui.theme.isMaterialDesign()) this
+        .surface()
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    // Neo-Brutalism: the button sinks into its hard shadow, as every other button there does.
+    else if (`in`.melo.ui.theme.isBrutalDesign()) this
+        .brutalBox(CircleShape, MaterialTheme.colorScheme.surfaceContainer,
+            shadow = `in`.melo.ui.theme.BrutalTokens.ShadowSmall, interactionSource = dent.interactions)
+        .clickable(interactionSource = dent.interactions, indication = null, enabled = enabled,
+            role = Role.Button, onClick = onClick)
+    else this
+        .pressSink(dent)
+        .surface()
+        .pressShade(dent)
+        .clickable(interactionSource = dent.interactions, indication = null, enabled = enabled,
+            role = Role.Button, onClick = onClick)
 
 /** A round glass button floating over the page: back, Search. */
 @Composable
@@ -417,13 +446,11 @@ internal fun GlassCircleButton(
     val dent = rememberPressDent()
     Box(
         modifier = modifier
+            // Material 3 keeps every touch target at least 48dp.
+            .then(if (`in`.melo.ui.theme.isMaterialDesign()) Modifier.minimumInteractiveComponentSize() else Modifier)
             .size(size)
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-            .pressSink(dent)
-            .headerGlass(CircleShape)
-            .pressShade(dent)
-            .clickable(interactionSource = dent.interactions, indication = null, enabled = enabled,
-                role = Role.Button, onClick = onClick)
+            .headerPress(dent, enabled, onClick) { headerGlass(CircleShape) }
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
@@ -444,11 +471,7 @@ private fun GlassPill(
     val dent = rememberPressDent()
     Row(
         modifier = modifier
-            .pressSink(dent)
-            .headerGlass(CircleShape)
-            .pressShade(dent)
-            .clickable(interactionSource = dent.interactions, indication = null, enabled = enabled,
-                role = Role.Button, onClick = onClick)
+            .headerPress(dent, enabled, onClick) { headerGlass(CircleShape) }
             .semantics(mergeDescendants = true) { this.contentDescription = contentDescription }
             .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.Center,
@@ -467,18 +490,22 @@ private fun GlassPill(
 @Composable
 private fun AccentPlayPill(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val dent = rememberPressDent()
-    val accent = MaterialTheme.colorScheme.primary
-    val ink = MaterialTheme.colorScheme.onPrimary
+    val brutal = `in`.melo.ui.theme.isBrutalDesign()
+    // Neo-Brutalism's Play is the yellow key: ink words on a bright fill, outlined on a hard shadow.
+    val accent = if (brutal) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.primary
+    val ink = if (brutal) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onPrimary
+    val material = `in`.melo.ui.theme.isMaterialDesign()
     val label = stringResource(R.string.common_play)
     Row(
         modifier = modifier
-            .pressSink(dent)
-            .clip(CircleShape)
-            .background(accent)
-            .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f), 0.6f to Color.Transparent))
-            .pressShade(dent)
-            .clickable(interactionSource = dent.interactions, indication = null, enabled = enabled,
-                role = Role.Button, onClick = onClick)
+            .headerPress(dent, enabled, onClick) {
+                if (brutal) brutalSurface(CircleShape, accent, MaterialTheme.colorScheme.outline)
+                else clip(CircleShape).background(accent).then(
+                    // Material 3's filled button is flat; Melo's carries a sheen.
+                    if (material) Modifier
+                    else Modifier.background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f), 0.6f to Color.Transparent))
+                )
+            }
             .semantics(mergeDescendants = true) { contentDescription = label }
             .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.Center,
@@ -661,33 +688,6 @@ private fun SearchMorph(
     }
 }
 
-
-/**
- * The cover's lower edge melting into the page: a blurred copy of it, shown only in the bottom
- * band, so the sharp picture softens before the wash takes over. Android 12 and up; the plain
- * gradient carries it below that.
- */
-@Composable
-internal fun CoverEdgeBlur(model: Any?, targetSize: CoilSize, alpha: Float, modifier: Modifier = Modifier) {
-    if (model == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-    SmartImage(
-        model = model,
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        targetSize = targetSize,
-        allowHardware = true,
-        crossfadeDurationMillis = 0,
-        alpha = alpha,
-        modifier = modifier
-            .fillMaxSize()
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                drawRect(Brush.verticalGradient(0.42f to Color.Transparent, 0.78f to Color.Black), blendMode = BlendMode.DstIn)
-            }
-            .blur(28.dp, BlurredEdgeTreatment.Rectangle),
-    )
-}
 
 /**
  * The page's list, recorded for the folded bar to frost; null where pages draw solid or the

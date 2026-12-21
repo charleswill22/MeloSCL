@@ -16,3 +16,17 @@ data class Payload(
     @SerialName("d")
     val d: JsonElement? = null,
 )
+
+/**
+ * A payload's routing fields alone. Decoding this skips `d` without building a
+ * tree of it, which is most of the cost of the frames a user session receives.
+ */
+@Serializable
+data class PayloadHeader(
+    @SerialName("t")
+    val t: String? = null,
+    @SerialName("s")
+    val s: Int? = null,
+    @SerialName("op")
+    val op: OpCode? = null,
+)

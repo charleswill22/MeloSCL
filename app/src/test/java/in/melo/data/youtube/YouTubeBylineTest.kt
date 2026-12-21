@@ -41,6 +41,14 @@ class YouTubeBylineTest {
     }
 
     @Test
+    fun queueBylineNeverTakesALikeCountForTheAlbum() {
+        val credit = YouTubePages.queueByline(runs("Rick Astley", " • ", "1.5B views", " • ", "229K likes"))
+        assertEquals("Rick Astley", credit.artist)
+        assertEquals("", credit.album)
+        assertEquals("", YouTubePages.queueByline(runs("TLC", " • ", "1 like")).album)
+    }
+
+    @Test
     fun queueBylineWithoutAlbumStillReadsTheArtist() {
         val credit = YouTubePages.queueByline(runs("TLC"))
         assertEquals("TLC", credit.artist)
@@ -62,6 +70,21 @@ class YouTubeBylineTest {
         assertEquals("Fanmail", row.album)
         assertEquals("1999", row.note)
         assertEquals(214_000, row.durationMs)
+    }
+
+    @Test
+    fun listRowsNeverTakeALikeCountForTheArtist() {
+        val title = JSONObject().put("text", "Take Me to Your Heart")
+            .put("navigationEndpoint", JSONObject().put("watchEndpoint", JSONObject().put("videoId", "abc123")))
+        fun column(runs: JSONArray) = JSONObject().put("musicResponsiveListItemFlexColumnRenderer",
+            JSONObject().put("text", JSONObject().put("runs", runs)))
+        val renderer = JSONObject().put("flexColumns", JSONArray()
+            .put(column(JSONArray().put(title)))
+            .put(column(runs("Video", " • ", "229K likes", " • ", "3:33"))))
+        val row = parseTrackRow(renderer)!!
+        assertEquals("", row.subtitle)
+        assertEquals("", row.album)
+        assertEquals(213_000, row.durationMs)
     }
 
     private fun runs(vararg texts: String): JSONArray = JSONArray().apply {

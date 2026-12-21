@@ -305,7 +305,7 @@ fun PlaylistDetailScreen(model: MeloModel, navController: NavHostController, pla
                         if (reordering && isLocalList && sort == PlaylistSort.DEFAULT && filter.isBlank()) {
                             ReorderableItem(reorderState, key = rowKeys[index]) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(onClick = {}, modifier = Modifier.draggableHandle()) {
+                                    `in`.melo.presentation.components.MeloRowIconButton(onClick = {}, modifier = Modifier.draggableHandle()) {
                                         Icon(MeloIcons.DragHandle, stringResource(R.string.reorder))
                                     }
                                     row(Modifier.weight(1f))

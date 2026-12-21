@@ -591,22 +591,28 @@ class PlayerViewModel(val model: MeloModel, private val scope: CoroutineScope) {
         if (!inRoomAsListener()) sendToast(context.getString(R.string.queue_next))
     }
 
-    fun removeSongFromQueue(songId: String) {
+    /** Removes [songId] from the queue; [shownAt] is the row the person touched, when the screen knows it. */
+    fun removeSongFromQueue(songId: String, shownAt: Int? = null) {
         val state = model.player.state.value
-        val index = state.queue.indices.firstOrNull { state.queue[it].id == songId && it != state.index } ?: return
+        val index = `in`.melo.playback.QueueOps.removalIndex(state.queue.map { it.id }, songId, shownAt, state.index) ?: return
         val removed = state.queue[index]
+        // A song added with Add to queue or Play next goes back into that section on Undo.
+        val wasQueued = index in (state.index + 1)..(state.index + state.queuedCount)
         model.player.removeAt(index)
         undoJob?.cancel()
-        mutableUi.update { it.copy(showQueueItemUndoBar = true, lastRemovedQueueSong = removed.toSong(), lastRemovedQueueIndex = index) }
+        mutableUi.update {
+            it.copy(showQueueItemUndoBar = true, lastRemovedQueueSong = removed.toSong(), lastRemovedQueueIndex = index,
+                lastRemovedQueueWasQueued = wasQueued)
+        }
         undoJob = scope.launch { delay(QUEUE_UNDO_MS); hideQueueItemUndoBar() }
     }
     fun undoRemoveSongFromQueue() {
         val ui = mutableUi.value
-        ui.lastRemovedQueueSong?.let { model.player.insert(ui.lastRemovedQueueIndex, listOf(it.toMusic())) }
+        ui.lastRemovedQueueSong?.let { model.player.insert(ui.lastRemovedQueueIndex, listOf(it.toMusic()), queued = ui.lastRemovedQueueWasQueued) }
         hideQueueItemUndoBar()
     }
     fun hideQueueItemUndoBar() {
-        mutableUi.update { it.copy(showQueueItemUndoBar = false, lastRemovedQueueSong = null, lastRemovedQueueIndex = -1) }
+        mutableUi.update { it.copy(showQueueItemUndoBar = false, lastRemovedQueueSong = null, lastRemovedQueueIndex = -1, lastRemovedQueueWasQueued = false) }
     }
     fun reorderQueueItem(from: Int, to: Int) = model.player.move(from, to)
     fun clearQueueExceptCurrent() = model.player.clearExceptCurrent()
@@ -753,6 +759,9 @@ class PlayerViewModel(val model: MeloModel, private val scope: CoroutineScope) {
     suspend fun exportBackup(): String = backups.export(searchHistory.value)
     suspend fun restoreBackup(content: String) {
         writeHistory(backups.restore(content))
+        // The songs rated down come back from the backup too.
+        mutableDisliked.value = uiPrefs.getStringSet(KEY_DISLIKED, emptySet()).orEmpty().toSet()
+        `in`.melo.data.AutoplayQueue.disliked = mutableDisliked.value
         AppLocales.apply(context, settings.value.language)
     }
 

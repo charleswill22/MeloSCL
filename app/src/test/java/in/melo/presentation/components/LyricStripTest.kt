@@ -64,4 +64,16 @@ class LyricStripTest {
         assertNull(song.breakSpan(49, longer.lines[49]))
         assertNotEquals(leaving, StripLine(song, 49, longer.lines[49], ""))
     }
+
+    @Test
+    fun anIndexJustPastTheEndOrBeforeTheStartIsLookedUpSafely() {
+        // The reported crash: a line index equal to the number of lines.
+        val gap = SyncedLine(30_000, "")
+        val end = song.lines.size
+        assertEquals(end - 1, song.breakStart(end))
+        assertNull(song.breakSpan(end, gap))
+        assertNull(song.breakSpan(end + 1, gap))
+        assertEquals(0, song.breakStart(-1))
+        assertEquals(0L to 5_000L, song.breakSpan(-1, null))
+    }
 }

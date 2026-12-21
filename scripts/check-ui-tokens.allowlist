@@ -1,3 +1,5 @@
 # check|repository-relative Kotlin path|intentional exception
 font|app/src/main/java/in/melo/presentation/components/MeloIdentity.kt|The dot-matrix identity mark uses fixed glyph metrics.
 tonal|app/src/main/java/in/melo/presentation/components/MeloSurfaces.kt|The shared sheet turns off Material's tonal tint so glass and solid sheets keep Melo's own colors.
+shape|app/src/main/java/in/melo/ui/glass/MeloHeldMenu.kt|The held menu plate keeps its 20dp classic corner while Material and Brutal designs pick their own.
+tonal|app/src/main/java/in/melo/ui/glass/MeloPopups.kt|Popups pass the design system tonal elevation straight to Material.

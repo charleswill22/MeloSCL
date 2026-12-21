@@ -14,7 +14,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,7 +41,7 @@ private fun MediaStoreFolder.label(): String {
 /** Library settings: folders the Library leaves out, songs hidden from it, and a full rescan. */
 @Composable
 internal fun LibrarySettings(model: MeloModel, navController: NavHostController) {
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val prefs by model.libraryPrefs.prefs.collectAsStateWithLifecycle()
     val scan by model.localSync.lastScan.collectAsStateWithLifecycle()
     val scanning by model.localSync.scanning.collectAsStateWithLifecycle()
@@ -53,7 +53,7 @@ internal fun LibrarySettings(model: MeloModel, navController: NavHostController)
         if (folder == null) { model.ui.sendToast(unsupported); return@rememberLauncherForActivityResult }
         when (val change = addExclusion(model.libraryPrefs.prefs.value.excludedFolders, folder)) {
             is ExclusionChange.AlreadyCovered ->
-                model.ui.sendToast(context.getString(R.string.library_excluded_covered, change.by.label()))
+                model.ui.sendToast(resources.getString(R.string.library_excluded_covered, change.by.label()))
             is ExclusionChange.Added -> {
                 // Saving starts a rescan, which leaves the folder's music out.
                 model.libraryPrefs.setExcluded(change.folders)

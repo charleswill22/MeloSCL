@@ -13,6 +13,8 @@
  */
 package `in`.melo.ui.glass
 
+import `in`.melo.ui.theme.brutalSurface
+import androidx.compose.material3.SegmentedButton
 import android.os.Build
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -25,6 +27,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,6 +81,7 @@ import `in`.melo.ui.glass.backdrop.internal.ShapeProvider
 import `in`.melo.ui.glass.backdrop.shadow.Shadow
 import `in`.melo.ui.glass.backdrop.shadow.ShadowElement
 import kotlin.math.abs
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import `in`.melo.ui.theme.MeloLayout
 
@@ -112,13 +117,19 @@ fun MeloSegmentedControl(
     /** An option that can't be picked right now: dimmed, and a drag let go over it springs back. */
     optionEnabled: (Int) -> Boolean = { true },
 ) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        MaterialSegmentedControl(options, selectedIndex, onSelect, modifier, enabled, optionEnabled)
+        return
+    }
     val currentOptionEnabled by rememberUpdatedState(optionEnabled)
     val haptics = LocalHapticFeedback.current
     val dark = controlsDark()
     val glassDensity = frostedDensity()
     val film = controlFilm(dark)
     // The lens is the Glass style's own, and its shader needs Android 13.
-    val lens = LocalMeloSurface.current.style == MeloSurfaceStyle.GLASS && isGlassSupported() &&
+    // Neo-Brutalism has no glass, so no lens either: its thumb is a flat block that slides.
+    val brutal = `in`.melo.ui.theme.isBrutalDesign()
+    val lens = !brutal && LocalMeloSurface.current.style == MeloSurfaceStyle.GLASS && isGlassSupported() &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
     val count = options.size
@@ -129,6 +140,23 @@ fun MeloSegmentedControl(
 
     val scope = rememberCoroutineScope()
     val pill = remember { GlassPillMotion(scope, shown.coerceAtLeast(0)) }
+    // Neo-Brutalism's thumb: a straight, quick slide with no lift, swell or bounce, following
+    // the finger while it is held.
+    val reduced = `in`.melo.presentation.utils.LocalReducedMotion.current
+    val brutalSlide = remember { androidx.compose.animation.core.Animatable(shown.coerceAtLeast(0).toFloat()) }
+    var brutalHeld by remember { mutableStateOf(false) }
+    val thumbAt: () -> Float = {
+        if (!brutal) pill.position else if (brutalHeld) pill.position else brutalSlide.value
+    }
+    // Let go: from where the finger left the thumb, a slide into [target]'s cell.
+    val settleBrutal: (Int) -> Unit = { target ->
+        scope.launch {
+            brutalSlide.snapTo(pill.position)
+            brutalHeld = false
+            if (reduced) brutalSlide.snapTo(target.toFloat())
+            else brutalSlide.animateTo(target.toFloat(), BrutalSlideSpec)
+        }
+    }
 
     var rowSize by remember { mutableStateOf(IntSize.Zero) }
     var lastShown by remember { mutableIntStateOf(shown) }
@@ -155,7 +183,11 @@ fun MeloSegmentedControl(
     val showThumb = shown >= 0 && cellWidthPx > 0f
     val lensUp = lens && showThumb && !pill.isFlat
 
-    LaunchedEffect(shown) {
+    LaunchedEffect(shown, brutal) {
+        if (brutal && shown >= 0 && !brutalHeld) {
+            if (lastShown < 0 || reduced) brutalSlide.snapTo(shown.toFloat())
+            else launch { brutalSlide.animateTo(shown.toFloat(), BrutalSlideSpec) }
+        }
         if (shown >= 0) {
             // From nothing marked there is no option to travel from.
             if (lastShown < 0) pill.snapTo(shown) else pill.animateTo(shown)
@@ -175,7 +207,7 @@ fun MeloSegmentedControl(
         if (!showThumb) {
             0f
         } else {
-            (1f - abs(pill.position - index)).coerceIn(0f, 1f) * (if (lens) 1f - pill.material else 1f)
+            (1f - abs(thumbAt() - index)).coerceIn(0f, 1f) * (if (lens) 1f - pill.material else 1f)
         }
     }
 
@@ -188,8 +220,16 @@ fun MeloSegmentedControl(
             if (alpha > 0f) THUMB_SHADOW.copy(alpha = alpha) else null
         }
     }
+    // Neo-Brutalism: the thumb is the theme's yellow key outlined in ink, on a hard shadow, with
+    // ink words on it. Always the yellow, not the page's container colour: a page tinted dark
+    // (the lyrics in dark mode) made it a black block with black words.
+    val brutalInk = MaterialTheme.colorScheme.outline
+    val brutalTrack = MaterialTheme.colorScheme.surfaceContainerHighest
+    val brutalThumb = `in`.melo.ui.theme.BrutalPalette.Yellow
     val labelStyle = MaterialTheme.typography.labelMedium
+    val labelFit = segmentLabelFit(labelStyle.fontSize)
     val idleColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val chosenColor = if (brutal) `in`.melo.ui.theme.BrutalPalette.Ink else Color.Black.copy(alpha = 0.87f)
 
     // Not clipped: the lifted thumb stands past the track's edges.
     Box(modifier.fillMaxWidth()) {
@@ -198,7 +238,11 @@ fun MeloSegmentedControl(
         Box(
             Modifier
                 .matchParentSize()
-                .frostedGlassFill(frostedTrackTint(dark, glassDensity), TrackShape, film),
+                .then(
+                    // Neo-Brutalism: a sunk paper track outlined in ink.
+                    if (brutal) Modifier.brutalSurface(TrackShape, brutalTrack, brutalInk, shadow = 0.dp)
+                    else Modifier.frostedGlassFill(frostedTrackTint(dark, glassDensity), TrackShape, film)
+                ),
         )
 
         // The thumb: made like the switches' white thumb, under the labels.
@@ -207,11 +251,15 @@ fun MeloSegmentedControl(
                 Modifier
                     .matchParentSize()
                     .pillPlacement(
-                        center = { centerInRow(pill.position) + Offset(padPx, padPx) },
-                        size = { pill.liveSize(restSize, liftedSize) },
+                        center = { centerInRow(thumbAt()) + Offset(padPx, padPx) },
+                        size = { if (brutal) restSize else pill.liveSize(restSize, liftedSize) },
                     )
-                    .then(thumbShadow)
+                    .then(
+                        if (brutal) Modifier.brutalSurface(ThumbShape, brutalThumb, brutalInk, shadow = `in`.melo.ui.theme.BrutalTokens.ShadowSmall)
+                        else thumbShadow,
+                    )
                     .drawBehind {
+                        if (brutal) return@drawBehind
                         val lifted = if (lens) pill.material else 0f
                         val rest = thumbAlpha(dark)
                         val radius = CornerRadius(THUMB_CORNER.toPx())
@@ -271,9 +319,16 @@ fun MeloSegmentedControl(
                     detectHorizontalDragGestures(
                         onDragStart = {
                             totalDrag = 0f
+                            if (brutal) {
+                                pill.snapTo(brutalSlide.value.roundToInt())
+                                brutalHeld = true
+                            }
                             pill.startDrag()
                         },
-                        onDragCancel = { pill.release(currentShown.coerceAtLeast(0)) },
+                        onDragCancel = {
+                            pill.release(currentShown.coerceAtLeast(0))
+                            if (brutal) settleBrutal(currentShown.coerceAtLeast(0))
+                        },
                         onDragEnd = {
                             val from = currentShown.coerceAtLeast(0)
                             val ratio = totalDrag / stepPx
@@ -284,6 +339,7 @@ fun MeloSegmentedControl(
                             }
                             val next = (from + shift).coerceIn(0, count - 1).let { if (currentOptionEnabled(it)) it else from }
                             pill.release(next)
+                            if (brutal) settleBrutal(next)
                             if (next != from) currentOnSelect(next)
                         },
                         onHorizontalDrag = { _, delta ->
@@ -325,7 +381,7 @@ fun MeloSegmentedControl(
                                 onSelect(index)
                             }
                         }
-                        .padding(vertical = 9.dp),
+                        .padding(vertical = 9.dp, horizontal = 4.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     // The label twice, one colour over the other, so its change
@@ -335,6 +391,7 @@ fun MeloSegmentedControl(
                         style = labelStyle,
                         color = idleColor,
                         maxLines = 1,
+                        autoSize = labelFit,
                         modifier = Modifier.graphicsLayer {
                             alpha = (1f - cover(index)) * (if (optionEnabled(index)) 1f else 0.38f)
                             compositingStrategy = CompositingStrategy.ModulateAlpha
@@ -343,9 +400,11 @@ fun MeloSegmentedControl(
                     Text(
                         text = label,
                         style = labelStyle,
-                        // Dark on the white thumb, as the switch's thumb would carry it.
-                        color = Color.Black.copy(alpha = 0.87f),
+                        // Dark on the white thumb, as the switch's thumb would carry it (ink on
+                        // Neo-Brutalism's yellow).
+                        color = chosenColor,
                         maxLines = 1,
+                        autoSize = labelFit,
                         modifier = Modifier.graphicsLayer {
                             alpha = cover(index)
                             compositingStrategy = CompositingStrategy.ModulateAlpha
@@ -362,8 +421,8 @@ fun MeloSegmentedControl(
                 modifier = Modifier
                     .matchParentSize()
                     .pillPlacement(
-                        center = { centerInRow(pill.position) + Offset(padPx, padPx) },
-                        size = { pill.liveSize(restSize, liftedSize) },
+                        center = { centerInRow(thumbAt()) + Offset(padPx, padPx) },
+                        size = { if (brutal) restSize else pill.liveSize(restSize, liftedSize) },
                     ),
             )
         }
@@ -446,7 +505,7 @@ private val SEGMENT_GAP = 2.dp
 private val THUMB_GROW = 6.dp
 
 private val THUMB_CORNER = 8.dp
-private val TrackShape = RoundedCornerShape(MeloLayout.CornerControl)
+private val TrackShape get() = RoundedCornerShape(MeloLayout.CornerControl)
 private val ThumbShape = RoundedCornerShape(THUMB_CORNER)
 
 /** The resting thumb's shadow: drawn around it only, never under its see-through fill. */
@@ -466,4 +525,61 @@ private val LENS_SHADOW = Shadow(
     radius = 10.dp,
     offset = DpOffset(0.dp, 2.dp),
     color = Color.Black.copy(alpha = 0.28f),
+)
+
+
+/**
+ * [MeloSegmentedControl] in the Material design: Material 3's single-choice segmented buttons,
+ * the chosen one filled with the secondary container and marked with a check.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun MaterialSegmentedControl(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    optionEnabled: (Int) -> Boolean,
+) {
+    androidx.compose.material3.SingleChoiceSegmentedButtonRow(modifier) {
+        options.forEachIndexed { index, label ->
+            SegmentedButton(
+                selected = index == selectedIndex,
+                onClick = { onSelect(index) },
+                shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(index, options.size),
+                enabled = enabled && optionEnabled(index),
+                // Material's own 12dp each side leaves a long label too little room among four.
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
+                // No tick: the filled segment already marks the choice, and the tick took
+                // the label's room.
+                icon = {},
+                // With the fill the only mark of the choice, its label is as bright as the others:
+                // Material's own on-container colour read greyer, as if the choice were disabled.
+                colors = androidx.compose.material3.SegmentedButtonDefaults.colors(
+                    activeContentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+                label = {
+                    androidx.compose.material3.Text(
+                        label,
+                        maxLines = 1,
+                        autoSize = segmentLabelFit(androidx.compose.material3.LocalTextStyle.current.fontSize),
+                    )
+                },
+            )
+        }
+    }
+}
+
+/**
+ * A label shrinks to fit its segment rather than being cut off (a longer translation, or a
+ * large font setting); one that fits keeps its size.
+ */
+private fun segmentLabelFit(full: androidx.compose.ui.unit.TextUnit): TextAutoSize =
+    TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = if (full != androidx.compose.ui.unit.TextUnit.Unspecified) full else 14.sp, stepSize = 0.5.sp)
+
+/** Neo-Brutalism's thumb slide: quick and straight, eased in and out, with no overshoot. */
+private val BrutalSlideSpec = androidx.compose.animation.core.tween<Float>(
+    durationMillis = 180,
+    easing = androidx.compose.animation.core.FastOutSlowInEasing,
 )

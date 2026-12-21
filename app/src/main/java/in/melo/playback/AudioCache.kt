@@ -98,21 +98,38 @@ object AudioCache {
     /** Every track with audio in this cache, most recently listened to first. */
     fun entries(context: Context): List<CachedAudio> {
         val current = cache(context)
+        val keys = current.keys
         return AudioIndex.get(context).all().mapNotNull { record ->
-            val file = record.file ?: return@mapNotNull null
-            val size = current.getCachedBytes(key(file.hex), 0, if (file.expectedBytes > 0) file.expectedBytes else Long.MAX_VALUE)
-            if (size <= 0) return@mapNotNull null
-            CachedAudio(record.track, size, file.expectedBytes, record.lastPlayedMs)
+            record.file?.let { file ->
+                val size = current.getCachedBytes(key(file.hex), 0, if (file.expectedBytes > 0) file.expectedBytes else Long.MAX_VALUE)
+                if (size > 0) return@mapNotNull CachedAudio(record.track, size, file.expectedBytes, record.lastPlayedMs)
+            }
+            // A stream played at Low or Normal is a capped file with no index entry of its own.
+            val capped = cappedKeys(keys, record.track.id)
+                .map { it to current.getCachedBytes(it, 0, Long.MAX_VALUE).coerceAtLeast(0) }
+                .maxByOrNull { it.second }?.takeIf { it.second > 0 } ?: return@mapNotNull null
+            val expected = androidx.media3.datasource.cache.ContentMetadata.getContentLength(current.getContentMetadata(capped.first))
+            CachedAudio(record.track, capped.second, expected.coerceAtLeast(0), record.lastPlayedMs)
         }.sortedByDescending(CachedAudio::lastPlayedMs)
     }
 
     fun remove(context: Context, trackIds: Collection<String>) {
         val index = AudioIndex.get(context)
+        val current = cache(context)
+        val keys = current.keys
         trackIds.forEach { id ->
-            index.record(id)?.file?.let { cache(context).removeResource(key(it.hex)) }
+            index.record(id)?.file?.let { current.removeResource(key(it.hex)) }
+            cappedKeys(keys, id).forEach(current::removeResource)
             index.forget(id)
         }
         index.flush()
+    }
+
+    /** The capped copies of a track: [YouTubeUris.cacheKey] names each after the full file and its ceiling. */
+    internal fun cappedKeys(keys: Collection<String>, trackId: String): List<String> {
+        if (!trackId.startsWith("ytm:") && !trackId.startsWith("spotify:")) return emptyList()
+        val prefix = YouTubeUris.cacheKey(trackId) + "-"
+        return keys.filter { it.startsWith(prefix) }
     }
 
     fun clear(context: Context) = remove(context, entries(context).map { it.track.id })

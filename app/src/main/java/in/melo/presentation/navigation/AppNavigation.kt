@@ -50,12 +50,15 @@ fun AppNavigation(
     val reducedMotion = rememberReducedMotion()
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
-    val transitions = remember(reducedMotion, density, layoutDirection) {
+    val material = `in`.melo.ui.theme.isMaterialDesign()
+    val transitions = remember(reducedMotion, density, layoutDirection, material) {
         PageTransitions(
             reducedMotion = reducedMotion,
             forwardSign = if (layoutDirection == LayoutDirection.Ltr) 1 else -1,
             tabDistancePx = with(density) { 24.dp.roundToPx() },
             detailDistancePx = with(density) { 48.dp.roundToPx() },
+            material = material,
+            sharedAxisDistancePx = with(density) { 30.dp.roundToPx() },
         )
     }
     NavHost(
@@ -92,6 +95,7 @@ fun AppNavigation(
         }
         composable(Screen.Settings.route) { SettingsScreen(model, navController) }
         composable(Screen.History.route) { `in`.melo.presentation.screens.HistoryScreen(model, navController) }
+        composable(Screen.ListeningStats.route) { `in`.melo.presentation.screens.ListeningStatsScreen(model, navController) }
         composable(Screen.GoogleSignIn.route) { `in`.melo.presentation.screens.GoogleSignInScreen(model, navController) }
         composable(Screen.SoundCloudSignIn.route) { `in`.melo.presentation.screens.SoundCloudSignInScreen(model, navController) }
         composable(Screen.DiscordLogin.route) { `in`.melo.presentation.screens.DiscordLoginScreen(model, navController) }

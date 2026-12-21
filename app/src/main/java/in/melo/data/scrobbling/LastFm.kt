@@ -12,6 +12,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.forms.FormDataContent
+import io.ktor.client.request.get
+import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -125,6 +127,29 @@ class LastFm(
                 duration?.takeIf { it > 0 }?.let { put("duration[0]", it.toString()) }
             },
         )
+    }
+
+    /**
+     * The tags listeners gave [artist], most used first, with their counts. It sends the artist's name and the
+     * key, nothing about what was played; the call needs no account.
+     */
+    suspend fun artistTopTags(artist: String): Result<List<Pair<String, Int>>> = runCatching {
+        val response = client.get(endpoint) {
+            headers.append(HttpHeaders.UserAgent, USER_AGENT)
+            parameter("method", "artist.gettoptags")
+            parameter("artist", artist)
+            parameter("autocorrect", "1")
+            parameter("api_key", apiKey)
+            parameter("format", "json")
+        }
+        val text = response.bodyAsText()
+        if (!response.status.isSuccess()) throw LastFmException(response.status.value, response.status.description)
+        val root = org.json.JSONObject(text)
+        if (root.has("error")) throw LastFmException(root.optInt("error"), root.optString("message"))
+        val tags = root.optJSONObject("toptags")?.optJSONArray("tag") ?: return@runCatching emptyList()
+        (0 until tags.length()).mapNotNull { i ->
+            tags.optJSONObject(i)?.let { it.optString("name").takeIf(String::isNotBlank)?.to(it.optInt("count")) }
+        }
     }
 
     private fun Map<String, String>.apiSig(): String {

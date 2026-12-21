@@ -54,6 +54,7 @@ import `in`.melo.R
 import `in`.melo.data.discord.DiscordAccount
 import `in`.melo.data.discord.DiscordAccountStore
 import `in`.melo.data.discord.DiscordRPC
+import `in`.melo.data.discord.DiscordSessionState
 import `in`.melo.data.discord.DiscordTrack
 import `in`.melo.data.discord.SuperProperties
 import `in`.melo.presentation.components.MeloButton
@@ -159,6 +160,24 @@ internal fun DiscordSettings(model: MeloModel, navController: NavHostController)
                     )
                 }
                 if (!connected) SettingsChevron()
+            }
+        }
+
+        // The playback service found the stored sign-in refused; say so instead of "connected".
+        val signInExpired by DiscordSessionState.authRejected.collectAsStateWithLifecycle()
+        if (connected && signInExpired) {
+            MeloCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(MeloLayout.PageGutter),
+                    horizontalArrangement = Arrangement.spacedBy(MeloLayout.Space3),
+                ) {
+                    Icon(MeloIcons.ErrorOutline, null, tint = MaterialTheme.colorScheme.error)
+                    Text(
+                        stringResource(R.string.discord_sign_in_expired),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
 

@@ -88,6 +88,17 @@ internal class AudioIndex private constructor(context: Context) {
         records[track.id] = current.copy(track = track, lastPlayedMs = if (played) System.currentTimeMillis() else current.lastPlayedMs)
         changed()
     }
+    /**
+     * Names a track read ahead before it plays, so the cache list can show what it holds. A track
+     * already named keeps its record as it is: this never dates it as listened to.
+     */
+    @Synchronized fun describeIfUnnamed(track: Music) {
+        if (track.title.isBlank()) return
+        val current = records[track.id]
+        if (current != null && current.track.title.isNotBlank()) return
+        records[track.id] = (current ?: AudioRecord(track)).copy(track = track)
+        changed()
+    }
     @Synchronized fun record(track: String): AudioRecord? = records[track]
     @Synchronized fun all(): List<AudioRecord> = records.values.toList()
     @Synchronized fun forget(track: String) {

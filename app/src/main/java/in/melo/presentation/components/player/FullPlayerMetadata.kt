@@ -88,7 +88,8 @@ internal fun FullPlayerSongMetadataSection(
     isLandscape: Boolean,
     onLyricsClick: () -> Unit,
     playerOnBaseColor: Color,
-    playerViewModel: PlayerViewModel,
+    /** Null in the Settings preview: the buttons are drawn but do nothing. */
+    playerViewModel: PlayerViewModel?,
     chipColor: Color,
     chipContentColor: Color,
     onQueueClick: () -> Unit,
@@ -151,7 +152,7 @@ internal fun SongMetadataDisplaySection(
     expansionFractionProvider: () -> Float,
     textColor: Color,
     artistTextColor: Color,
-    playerViewModel: PlayerViewModel,
+    playerViewModel: PlayerViewModel?,
     chipColor: Color,
     chipContentColor: Color,
     onClickLyrics: () -> Unit,
@@ -180,7 +181,7 @@ internal fun SongMetadataDisplaySection(
                 textColor = textColor,
                 artistTextColor = artistTextColor,
                 playerViewModel = playerViewModel,
-                onClickTitle = { playerViewModel.openAlbumOf(currentSong) },
+                onClickTitle = { playerViewModel?.openAlbumOf(currentSong) },
                 onClickArtist = onClickArtist,
                 modifier = Modifier
                     .weight(1f)
@@ -189,7 +190,15 @@ internal fun SongMetadataDisplaySection(
             )
         }
         
-        song?.let { current -> PlayerAddButton(current, playerViewModel, chipContentColor, chipDark, compact = showQueueButton) }
+        song?.let { current ->
+            if (playerViewModel != null) PlayerAddButton(current, playerViewModel, chipContentColor, chipDark, compact = showQueueButton)
+            else Box(
+                modifier = Modifier
+                    .then(if (showQueueButton) Modifier.size(height = 42.dp, width = 50.dp) else Modifier.size(48.dp))
+                    .playerDockGlass(CircleShape, chipDark),
+                contentAlignment = Alignment.Center,
+            ) { Icon(imageVector = MeloIcons.Add, contentDescription = null, tint = chipContentColor) }
+        }
         if (!showQueueButton) {
             Box(
                 modifier = Modifier
@@ -209,7 +218,7 @@ internal fun SongMetadataDisplaySection(
             Box(
                 modifier = Modifier
                     .size(height = 42.dp, width = 50.dp)
-                    .playerDockGlass(MeloLayout.PanelShape, chipDark)
+                    .playerDockGlass(if (`in`.melo.ui.theme.isMaterialDesign()) CircleShape else MeloLayout.PanelShape, chipDark)
                     .clickable { onClickLyrics() },
                 contentAlignment = Alignment.Center
             ) {
@@ -246,7 +255,7 @@ internal fun PlayerSongInfo(
     expansionFractionProvider: () -> Float,
     textColor: Color,
     artistTextColor: Color,
-    playerViewModel: PlayerViewModel,
+    playerViewModel: PlayerViewModel?,
     onClickTitle: () -> Unit,
     onClickArtist: () -> Unit,
     modifier: Modifier = Modifier,
@@ -339,7 +348,7 @@ internal fun PlayerSongInfo(
                         coroutineScope.launch {
                             isNavigatingToArtist = true
                             try {
-                                playerViewModel.triggerArtistNavigationFromPlayer(resolvedArtistId)
+                                playerViewModel?.triggerArtistNavigationFromPlayer(resolvedArtistId)
                             } finally {
                                 isNavigatingToArtist = false
                             }

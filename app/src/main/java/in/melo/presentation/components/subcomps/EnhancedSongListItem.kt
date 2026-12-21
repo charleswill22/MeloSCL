@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.components.subcomps
 
+import `in`.melo.presentation.components.meloTagSurface
 import `in`.melo.sharedui.components.longPressMenuClickable
 import `in`.melo.presentation.icons.MeloIcons
 import `in`.melo.ui.theme.artworkOutline
@@ -126,6 +127,8 @@ fun EnhancedSongListItem(
     supportingText: String? = null,
     /** Shows this number where the artwork would be, as on an album's track list. */
     trackNumber: Int? = null,
+    /** A small label before the artist line, such as "Video" on a search result. */
+    tag: String? = null,
     onLongPress: (() -> Unit)? = null,
     onMoreOptionsClick: (Song) -> Unit,
     onClick: () -> Unit
@@ -189,7 +192,12 @@ fun EnhancedSongListItem(
     val baseContainerColor = containerColorOverride ?: Color.Transparent
     // The playing row is not filled in: it is marked by bars over its artwork and a
     // heavier title, as in Apple Music. A selected row takes a quiet pressed fill.
-    val containerColor = lerpColor(baseContainerColor, colors.pressedFill.compositeOver(colors.surface), selectionVisualProgress)
+    // Neo-Brutalism does fill it: the playing row is a yellow card outlined in ink (other rows stay
+    // plain, so a long list doesn't turn into a wall of boxes).
+    val brutal = `in`.melo.ui.theme.isBrutalDesign()
+    val brutalPlayingFill = `in`.melo.ui.glass.brutalSelectedFill()
+    val restingColor = if (brutal) lerpColor(baseContainerColor, brutalPlayingFill, highlightProgress) else baseContainerColor
+    val containerColor = lerpColor(restingColor, colors.pressedFill.compositeOver(colors.surface), selectionVisualProgress)
     val contentColor = colors.label
     val secondaryContentColor = colors.secondaryLabel
 
@@ -278,6 +286,12 @@ fun EnhancedSongListItem(
                         Modifier.border(
                             width = selectionBorderWidth,
                             color = selectionBorderColor,
+                            shape = surfaceShape
+                        )
+                    } else if (brutal && highlightProgress > 0f) {
+                        Modifier.border(
+                            width = `in`.melo.ui.theme.BrutalTokens.Border,
+                            color = colors.outline.copy(alpha = highlightProgress),
                             shape = surfaceShape
                         )
                     } else {
@@ -385,7 +399,8 @@ fun EnhancedSongListItem(
                         AutoScrollingText(
                             text = song.title,
                             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                            gradientEdgeColor = containerColorOverride ?: colors.background,
+                            gradientEdgeColor = if (brutal) containerColor.compositeOver(colors.background)
+                                else containerColorOverride ?: colors.background,
                         )
 
                     } else {
@@ -403,6 +418,15 @@ fun EnhancedSongListItem(
                         if (showSourceBadge && `in`.melo.presentation.components.LocalSourceBadges.current) {
                             `in`.melo.presentation.components.SourceBadge(song.source, Modifier.padding(end = MeloLayout.Space2), secondaryContentColor)
                         }
+                        if (tag != null) Text(
+                            text = tag,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = secondaryContentColor,
+                            maxLines = 1,
+                            modifier = Modifier.padding(end = MeloLayout.Space2)
+                                .meloTagSurface(androidx.compose.foundation.shape.RoundedCornerShape(MeloLayout.CornerTiny))
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                        )
                         TrackDownloadIndicator(song.id, song.title)
                         Text(
                             text = supportingText ?: listOfNotNull(song.displayArtist, LocalTrackQuality.current(song))
@@ -435,7 +459,7 @@ fun EnhancedSongListItem(
 
                 if (showTrailingAction) {
                     // A bare "more" glyph hanging into the row's end padding, as Apple's lists draw it.
-                    IconButton(
+                    `in`.melo.presentation.components.MeloRowIconButton(
                         onClick = { onMoreOptionsClick(song) },
                         modifier = Modifier
                             .size(`in`.melo.ui.theme.MeloLayout.ControlVisual)

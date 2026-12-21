@@ -52,6 +52,21 @@ fun MeloMenu(
 /** One row: the label, then its icon at the far end. Pressing washes the row instead of a ripple. */
 @Composable
 fun MeloMenuItem(label: String, icon: @Composable () -> Unit, enabled: Boolean = true, destructive: Boolean = false, onClick: () -> Unit) {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        // Material: a dropdown menu item, the icon leading as Material places it.
+        val ink = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+        androidx.compose.material3.DropdownMenuItem(
+            text = { Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            onClick = onClick,
+            enabled = enabled,
+            leadingIcon = icon,
+            colors = androidx.compose.material3.MenuDefaults.itemColors(
+                textColor = ink,
+                leadingIconColor = if (destructive) ink else MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
+        )
+        return
+    }
     val colors = meloMenuColors()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -86,11 +101,15 @@ fun MeloMenuItem(label: String, icon: @Composable () -> Unit, enabled: Boolean =
 /** The band between two groups of a [MeloMenu]. */
 @Composable
 fun MeloMenuDivider() {
+    if (`in`.melo.ui.theme.isMaterialDesign()) {
+        androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = MeloLayout.Space2))
+        return
+    }
     Box(
         Modifier.fillMaxWidth().padding(vertical = MeloLayout.Space1).height(MeloLayout.Space2)
             .background(meloMenuColors().separator),
     )
 }
 
-private val RowShape = RoundedCornerShape(MeloLayout.CornerRow)
+private val RowShape get() = RoundedCornerShape(MeloLayout.CornerRow)
 private val MenuRowHeight = 44.dp

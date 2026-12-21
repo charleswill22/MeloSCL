@@ -59,12 +59,8 @@ fun DismissUndoBar(
         )
     }
 
-    Surface(
-        modifier = modifier,
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = 4.dp
-    ) {
+    // The same notice as every other passing message in the app.
+    Box(modifier = modifier.meloNoticeSurface(CircleShape)) {
         Box(modifier = Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier
@@ -80,7 +76,7 @@ fun DismissUndoBar(
                         .copy(
                             fontFamily = GoogleSansRounded
                         ),
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = meloNoticeInk()
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     MeloButton(
@@ -107,7 +103,7 @@ fun DismissUndoBar(
                     .fillMaxHeight()
                     .background(
                         color = MaterialTheme.colorScheme.primary.copy(alpha = MeloAlpha.Divider),
-                        shape = AbsoluteSmoothCornerShape(
+                        shape = (if (`in`.melo.ui.theme.MeloDesign.material) `in`.melo.ui.theme.materialCornerShape(12.dp) else `in`.melo.ui.theme.meloSquircle(
                             cornerRadiusTR = 12.dp,
                             smoothnessAsPercentTL = 60,
                             cornerRadiusTL = 12.dp,
@@ -116,7 +112,7 @@ fun DismissUndoBar(
                             smoothnessAsPercentBL = 60,
                             cornerRadiusBL = 12.dp,
                             smoothnessAsPercentBR = 60
-                        )
+                        ))
                     )
             )
         }

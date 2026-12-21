@@ -186,7 +186,7 @@ private fun TimerHeader(title: String, subtitle: String, onBack: (() -> Unit)? =
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
-            IconButton(onClick = onBack, modifier = Modifier.padding(end = MeloLayout.Space1)) {
+            `in`.melo.presentation.components.MeloRowIconButton(onClick = onBack, modifier = Modifier.padding(end = MeloLayout.Space1)) {
                 Icon(MeloIcons.ArrowBack, contentDescription = stringResource(R.string.common_back))
             }
         }
@@ -327,7 +327,7 @@ private fun CustomTimerPage(initialMinutes: Int, onBack: () -> Unit, onStart: (I
 
 @Composable
 private fun StepButton(label: String, contentDescription: String, enabled: Boolean, onClick: () -> Unit) {
-    IconButton(
+    `in`.melo.presentation.components.MeloRowIconButton(
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier.semantics { this.contentDescription = contentDescription },

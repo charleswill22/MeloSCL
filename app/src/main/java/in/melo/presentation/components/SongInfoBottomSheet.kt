@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.components
 
+import `in`.melo.ui.theme.MeloMotion
 import `in`.melo.ui.theme.controlFill
 import `in`.melo.presentation.icons.MeloIcons
 import `in`.melo.ui.theme.artworkOutline
@@ -88,6 +89,7 @@ import `in`.melo.data.model.toMusic
 import `in`.melo.R
 import `in`.melo.ui.glass.MeloAlertDialog
 import `in`.melo.ui.theme.MeloLayout
+import `in`.melo.ui.theme.MeloTextSize
 import `in`.melo.data.model.Song
 import `in`.melo.data.model.Album
 import `in`.melo.data.model.Artist
@@ -297,12 +299,12 @@ fun SongInfoBottomSheet(
                 }
                 // A page slides up from the menu's bottom edge while the rows sink back; Back runs it in reverse.
                 if (targetState != PAGE_ROWS) {
-                    (androidx.compose.animation.slideInVertically(slide) { it } + androidx.compose.animation.fadeIn(tween(180)))
-                        .togetherWith(androidx.compose.animation.fadeOut(tween(220)) + androidx.compose.animation.scaleOut(tween(260), targetScale = 0.94f))
+                    (androidx.compose.animation.slideInVertically(slide) { it } + androidx.compose.animation.fadeIn(tween(MeloMotion.Fast)))
+                        .togetherWith(androidx.compose.animation.fadeOut(tween(MeloMotion.Standard)) + androidx.compose.animation.scaleOut(tween(MeloMotion.Standard), targetScale = 0.94f))
                         .using(size)
                 } else {
-                    (androidx.compose.animation.fadeIn(tween(240, delayMillis = 60)) + androidx.compose.animation.scaleIn(tween(280, delayMillis = 60), initialScale = 0.94f))
-                        .togetherWith(androidx.compose.animation.slideOutVertically(slide) { it } + androidx.compose.animation.fadeOut(tween(220, delayMillis = 80)))
+                    (androidx.compose.animation.fadeIn(tween(MeloMotion.Standard, delayMillis = 60)) + androidx.compose.animation.scaleIn(tween(MeloMotion.Emphasised, delayMillis = 60), initialScale = 0.94f))
+                        .togetherWith(androidx.compose.animation.slideOutVertically(slide) { it } + androidx.compose.animation.fadeOut(tween(MeloMotion.Standard, delayMillis = 80)))
                         .using(size)
                         .apply { targetContentZIndex = -1f }
                 }
@@ -698,23 +700,23 @@ private fun Row1Actions(
     // Local favorite button animations
     val favoriteButtonCornerRadius by animateDpAsState(
         targetValue = if (isFavorite) evenCornerRadiusElems else 60.dp,
-        animationSpec = tween(durationMillis = 300), label = "FavoriteCornerAnimation"
+        animationSpec = tween(durationMillis = MeloMotion.Emphasised), label = "FavoriteCornerAnimation"
     )
     val favoriteButtonContainerColor by animateColorAsState(
         targetValue = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.controlFill,
-        animationSpec = tween(durationMillis = 300), label = "FavoriteContainerColorAnimation"
+        animationSpec = tween(durationMillis = MeloMotion.Emphasised), label = "FavoriteContainerColorAnimation"
     )
     val favoriteButtonContentColor by animateColorAsState(
         targetValue = if (isFavorite) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-        animationSpec = tween(durationMillis = 300), label = "FavoriteContentColorAnimation"
+        animationSpec = tween(durationMillis = MeloMotion.Emphasised), label = "FavoriteContentColorAnimation"
     )
 
-    val favoriteButtonShape = remember(favoriteButtonCornerRadius) {
-        AbsoluteSmoothCornerShape(
+    val favoriteButtonShape = remember(favoriteButtonCornerRadius, `in`.melo.ui.theme.MeloDesign.active) {
+        (if (`in`.melo.ui.theme.MeloDesign.material) androidx.compose.foundation.shape.RoundedCornerShape(favoriteButtonCornerRadius) else `in`.melo.ui.theme.meloSquircle(
             cornerRadiusTR = favoriteButtonCornerRadius, smoothnessAsPercentBR = 60, cornerRadiusBR = favoriteButtonCornerRadius,
             smoothnessAsPercentTL = 60, cornerRadiusTL = favoriteButtonCornerRadius, smoothnessAsPercentBL = 60,
             cornerRadiusBL = favoriteButtonCornerRadius, smoothnessAsPercentTR = 60
-        )
+        ))
     }
 
     Row(
@@ -962,16 +964,13 @@ private fun MenuSubPage(title: String, subtitle: String?, onBack: () -> Unit, co
     val colors = `in`.melo.ui.glass.meloMenuColors()
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(44.dp).clip(CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onBack),
-                contentAlignment = Alignment.Center,
-            ) {
+            MeloRowIconButton(onClick = onBack) {
                 Icon(MeloIcons.ArrowBack, contentDescription = stringResource(R.string.common_back), tint = colors.label, modifier = Modifier.size(20.dp))
             }
             Column(Modifier.weight(1f)) {
-                androidx.compose.material3.Text(title, color = colors.label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                androidx.compose.material3.Text(title, color = colors.label, fontSize = `in`.melo.ui.theme.meloTextSize(17.sp, androidx.compose.material3.MaterialTheme.typography.titleMedium), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 subtitle?.let {
-                    androidx.compose.material3.Text(it, color = colors.secondaryLabel, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    androidx.compose.material3.Text(it, color = colors.secondaryLabel, fontSize = `in`.melo.ui.theme.meloTextSize(13.sp, androidx.compose.material3.MaterialTheme.typography.bodyMedium), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -1003,7 +1002,7 @@ private fun SongInfoPanel(song: Song) {
     if (loaded?.failed == true) {
         androidx.compose.material3.Text(
             stringResource(R.string.song_info_error),
-            color = MaterialTheme.colorScheme.error, fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.error, fontSize = `in`.melo.ui.theme.meloTextSize(12.sp, androidx.compose.material3.MaterialTheme.typography.bodySmall),
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
         )
         ActionRow(MeloIcons.Refresh, stringResource(R.string.song_info_retry)) { retry++ }
@@ -1014,13 +1013,13 @@ private fun SongInfoPanel(song: Song) {
 @Composable
 private fun SongInfoRow(label: String, value: String?, colors: `in`.melo.ui.glass.MeloMenuColors) {
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.material3.Text(label, color = colors.secondaryLabel, fontSize = 15.sp)
+        androidx.compose.material3.Text(label, color = colors.secondaryLabel, fontSize = `in`.melo.ui.theme.meloTextSize(15.sp, androidx.compose.material3.MaterialTheme.typography.bodyMedium))
         Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             if (value == null) {
                 CircularProgressIndicator(Modifier.size(14.dp), color = colors.secondaryLabel, strokeWidth = 1.75.dp)
             } else {
-                androidx.compose.material3.Text(value, color = colors.label, fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 2)
+                androidx.compose.material3.Text(value, color = colors.label, fontSize = `in`.melo.ui.theme.meloTextSize(15.sp, androidx.compose.material3.MaterialTheme.typography.bodyMedium), textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 2)
             }
         }
     }

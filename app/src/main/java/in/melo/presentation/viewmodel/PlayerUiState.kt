@@ -17,10 +17,10 @@ import kotlinx.collections.immutable.persistentListOf
 data class PlayerUiState(
     val currentPlaybackQueue: ImmutableList<Song> = persistentListOf(),
     val currentQueueSourceName: String = "",
-    val preparingSongId: String? = null,
     val showDismissUndoBar: Boolean = false,
     val undoBarVisibleDuration: Long = 4000L,
     val showQueueItemUndoBar: Boolean = false,
     val lastRemovedQueueSong: Song? = null,
     val lastRemovedQueueIndex: Int = -1,
+    val lastRemovedQueueWasQueued: Boolean = false,
 )

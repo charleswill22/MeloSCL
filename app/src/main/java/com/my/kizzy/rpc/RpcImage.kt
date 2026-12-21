@@ -24,15 +24,26 @@ sealed class RpcImage {
         }
     }
 
-    class ExternalImage(
+    /**
+     * An outside picture, shown once Discord has mirrored it.
+     *
+     * Nothing is sent when the mirror fails: a raw http URL in `large_image` is
+     * not something Discord draws, and the card showed a broken "?" tile every
+     * time the mirror request failed. With no image the card shows the
+     * application's icon instead.
+     */
+    class ExternalImage internal constructor(
         val image: String,
-        private val fallbackDiscordAsset: String? = null,
+        private val fallbackDiscordAsset: String?,
+        private val cache: ArtworkCache,
     ) : RpcImage() {
+        constructor(image: String, fallbackDiscordAsset: String? = null) :
+            this(image, fallbackDiscordAsset, ArtworkCache.shared)
+
         override suspend fun resolveImage(resolveExternalImage: suspend (String) -> String?): String? {
-            val asset = ArtworkCache.getOrFetch(image) { resolveExternalImage(image) }
+            val asset = cache.getOrFetch(image) { resolveExternalImage(image) }
             return when {
                 asset != null -> if (asset.startsWith("http") || asset.startsWith("mp:")) asset else "mp:$asset"
-                image.startsWith("http") -> image // Raw URL
                 else -> fallbackDiscordAsset?.let { if (it.startsWith("http")) it else "mp:$it" }
             }
         }

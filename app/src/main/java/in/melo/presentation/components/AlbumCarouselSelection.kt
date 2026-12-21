@@ -8,6 +8,10 @@
  */
 package `in`.melo.presentation.components
 
+import `in`.melo.ui.theme.brutalSurface
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -249,6 +253,11 @@ fun AlbumCarouselSection(
     }
 
     val corner = itemCornerRadius
+    // Neo-Brutalism frames each cover in ink on a hard shadow. The carousel clips every item to its
+    // rounded slot, so the cover gives up a shadow's width on the right and bottom of the slot and the
+    // shadow fills that band, inside the clip.
+    val brutalFrame = `in`.melo.ui.theme.isBrutalDesign() && !fillHeight && corner > 0.dp
+    val brutalInk = `in`.melo.ui.theme.brutalInk()
 
     BoxWithConstraints(modifier = modifier) {
         val availableWidth = this.maxWidth
@@ -269,6 +278,17 @@ fun AlbumCarouselSection(
                     Modifier
                         .fillMaxSize()
                         .then(if (fillHeight) Modifier else Modifier.aspectRatio(1f))
+                        .then(
+                            if (brutalFrame) Modifier
+                                .padding(end = `in`.melo.ui.theme.BrutalTokens.ShadowLarge, bottom = `in`.melo.ui.theme.BrutalTokens.ShadowLarge)
+                                .brutalSurface(
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(corner),
+                                    fill = Color.Transparent,
+                                    borderColor = brutalInk,
+                                    shadow = `in`.melo.ui.theme.BrutalTokens.ShadowLarge,
+                                )
+                            else Modifier
+                        )
                         .clickable(
                             enabled = isFocusedItem && song.albumId != -1L,
                             interactionSource = remember { MutableInteractionSource() },

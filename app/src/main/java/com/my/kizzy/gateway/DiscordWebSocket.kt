@@ -3,6 +3,7 @@ package com.my.kizzy.gateway
 import com.my.kizzy.gateway.entities.Heartbeat
 import com.my.kizzy.gateway.entities.Identify.Companion.toIdentifyPayload
 import com.my.kizzy.gateway.entities.Payload
+import com.my.kizzy.gateway.entities.PayloadHeader
 import com.my.kizzy.gateway.entities.Ready
 import com.my.kizzy.gateway.entities.Resume
 import com.my.kizzy.gateway.entities.op.OpCode
@@ -16,6 +17,7 @@ import com.my.kizzy.gateway.entities.op.OpCode.PRESENCE_UPDATE
 import com.my.kizzy.gateway.entities.op.OpCode.RECONNECT
 import com.my.kizzy.gateway.entities.op.OpCode.RESUME
 import com.my.kizzy.gateway.entities.presence.Presence
+import com.my.kizzy.gateway.entities.presence.isEquivalentTo
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
@@ -34,19 +36,30 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonPrimitive
+import java.util.logging.Level
 import java.util.logging.Logger
 import kotlin.coroutines.CoroutineContext
+import kotlin.random.Random
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -67,30 +80,66 @@ import kotlin.time.Duration.Companion.seconds
  *    accepted into a void. Nothing in the WebSocket API distinguishes that from
  *    a quiet connection, so [startHeartbeatJob] insists on Discord's
  *    `HEARTBEAT_ACK` for every heartbeat it sends and drops the socket when one
- *    goes unanswered. Without that check a backgrounded app publishes presences
- *    into a dead socket indefinitely and only recovers on a process restart.
+ *    goes unanswered, and [probe] asks for one at once when the network changes.
  *
  *  - **A presence lost with its session.** Discord holds a presence for the
  *    lifetime of the gateway session and discards it when that session ends, so
  *    a reconnect leaves the profile blank until the next track change — which
  *    may be minutes away. [lastPresence] is therefore replayed as soon as a new
  *    session is ready.
+ *
+ * Every presence goes out through [publishLatest], one at a time and always the
+ * newest: a replay and a push can no longer race each other, and a burst of
+ * pushes (rapid skipping) collapses onto the last one instead of being sent one
+ * frame each into Discord's rate limit.
+ *
+ * Nothing that carries the token is ever logged: not the IDENTIFY, not the
+ * RESUME, and no payload at all — a presence names what the user is playing.
  */
 open class DiscordWebSocket(
     private val token: String,
     private val os: String = "Android",
     private val browser: String = "Discord Android",
     private val device: String = "Generic Android Device",
+    private val gatewayUrl: String = DEFAULT_GATEWAY_URL,
+    private val timing: Timing = Timing(),
 ) : CoroutineScope {
+
+    /** The gateway's clocks, overridable so a test does not wait out real minutes. */
+    data class Timing(
+        val initialReconnectDelayMs: Long = 1.seconds.inWholeMilliseconds,
+        val maxReconnectDelayMs: Long = 60.seconds.inWholeMilliseconds,
+        /** Floor on the backoff after Discord closed us for sending too much (4008). */
+        val rateLimitedDelayMs: Long = 15.seconds.inWholeMilliseconds,
+        /** How long a presence push waits for a session before deferring to the replay. */
+        val sessionWaitTimeoutMs: Long = 20.seconds.inWholeMilliseconds,
+        /** How far past a heartbeat interval an unacknowledged socket is given. */
+        val staleGraceMs: Long = 15.seconds.inWholeMilliseconds,
+        /** How long a network-change probe waits for its acknowledgement. */
+        val probeTimeoutMs: Long = 10.seconds.inWholeMilliseconds,
+        /** Discord asks for a random 1–5 s wait before identifying after an invalid session. */
+        val invalidSessionMinDelayMs: Long = 1_000,
+        val invalidSessionMaxDelayMs: Long = 5_000,
+        /** Presence updates that may go out back to back… */
+        val presenceBurst: Int = 5,
+        /** …and how quickly that allowance comes back: 5 per 20 s. */
+        val presenceRefillMs: Long = 4_000,
+        /** Two presences whose timestamps differ by less than this are the same card. */
+        val timestampToleranceMs: Long = 2_000,
+        val closeTimeoutMs: Long = 2_000,
+        /** Milliseconds on a clock that keeps counting while the device sleeps. */
+        val clock: () -> Long = ::elapsedRealtimeMs,
+    )
+
     private val logger = Logger.getLogger(DiscordWebSocket::class.java.name)
-    private val gatewayUrl = "wss://gateway.discord.gg/?v=9&encoding=json"
-    private var websocket: DefaultClientWebSocketSession? = null
-    private var sequence = 0
-    private var sessionId: String? = null
-    private var heartbeatInterval = 0L
-    private var resumeGatewayUrl: String? = null
-    private var heartbeatJob: Job? = null
-    private var client: HttpClient = HttpClient {
+
+    @Volatile private var websocket: DefaultClientWebSocketSession? = null
+    @Volatile private var sequence = 0
+    @Volatile private var sessionId: String? = null
+    @Volatile private var heartbeatInterval = 0L
+    @Volatile private var resumeGatewayUrl: String? = null
+    @Volatile private var heartbeatJob: Job? = null
+    private val client: HttpClient = HttpClient {
         install(WebSockets)
     }
     private val json = Json {
@@ -111,48 +160,38 @@ open class DiscordWebSocket(
     // A socket that drops fails whatever was writing to it at the time; that is a reconnect,
     // never a reason to take the app down with it.
     private val failures = kotlinx.coroutines.CoroutineExceptionHandler { _, error ->
-        logger.warning("Gateway: ${error.javaClass.simpleName}: ${error.message}")
+        logger.warning("Gateway: ${error.javaClass.simpleName}")
     }
 
     override val coroutineContext: CoroutineContext = supervisor + Dispatchers.Default + failures
 
-    /**
-     * The connect/pump/backoff loop. Reconnection is this coroutine going round
-     * again rather than a second coroutine scheduled from inside the first —
-     * which is what it used to be, and could not work: the guard against
-     * scheduling two reconnects at once tested the very job that was asking for
-     * one, so every disconnect that wasn't an explicit gateway `RECONNECT` ended
-     * the presence for the life of the process.
-     */
+    /** The connect/pump/backoff loop. Reconnection is this coroutine going round again. */
     private var connectionLoop: Job? = null
 
     private val loopLock = Any()
 
-    /** Set by [close]. Stops the loop retrying an intentionally closed socket. */
+    /** Set by [close], or by a close code that no retry can recover from. */
     @Volatile
     private var closed = false
 
     /**
      * Whether there is a session that can carry a presence — true between
-     * `READY`/`RESUMED` and the socket going down. A [MutableStateFlow] so
-     * [sendActivity] can wait on it instead of polling: the wait used to be a
-     * 10ms sleep loop with no exit, which on a socket that never came back
-     * spun for as long as the service lived.
+     * `READY`/`RESUMED` and the socket going down.
      */
     private val sessionReady = MutableStateFlow(false)
+
+    /**
+     * Whether Discord refused the token (close 4003/4004). Terminal: the loop
+     * stops, and whoever owns this socket tells the user to sign in again
+     * instead of showing an account that silently publishes nothing.
+     */
+    private val mutableAuthRejected = MutableStateFlow(false)
+    val authRejected: StateFlow<Boolean> = mutableAuthRejected.asStateFlow()
 
     /** Collapses the reconnect backoff on request — see [retryNow]. */
     private val retrySignal = Channel<Unit>(Channel.CONFLATED)
 
-    /**
-     * `elapsedRealtime` of the last `HEARTBEAT_ACK`.
-     *
-     * That clock and not `nanoTime`, which stops during deep sleep: the whole
-     * point of the reading is to notice that a lot of wall time has passed with
-     * nothing heard from Discord, and the case where that happens is a device
-     * asleep behind a backgrounded app. A monotonic clock that sleeps too would
-     * report the socket as fresh however long the phone had been in a pocket.
-     */
+    /** `elapsedRealtime` of the last `HEARTBEAT_ACK` (a clock that keeps counting in deep sleep). */
     @Volatile
     private var lastAckAt = 0L
 
@@ -164,30 +203,28 @@ open class DiscordWebSocket(
     @Volatile
     private var immediateRetry = false
 
-    /**
-     * The last presence handed to [sendActivity], replayed after a reconnect.
-     *
-     * Its timestamps are absolute instants rather than offsets, so a presence
-     * built one socket ago is still correct on the next one.
-     */
+    /** INVALID_SESSIONs in a row with no READY between them; see [handleInvalidSession]. */
+    @Volatile
+    private var invalidSessionsInARow = 0
+
+    /** The last presence asked for, replayed after a reconnect. Timestamps are absolute. */
     @Volatile
     private var lastPresence: Presence? = null
 
-    /**
-     * What has already been delivered on the *current* session. Cleared with the
-     * socket, because a new session has been told nothing.
-     */
+    /** What has already been delivered on the *current* session. Cleared with the socket. */
     @Volatile
     private var deliveredPresence: Presence? = null
+
+    /** Serialises every PRESENCE_UPDATE, so an older one can never land after a newer one. */
+    private val publishLock = Mutex()
+    private var presenceTokens = timing.presenceBurst.toDouble()
+    private var presenceTokensAt: Long? = null
 
     /** Starts the connection loop if it isn't already running. */
     fun connect() {
         if (closed) return
         synchronized(loopLock) {
-            if (connectionLoop?.isActive == true) {
-                logger.info("Gateway connection loop already running.")
-                return
-            }
+            if (closed || connectionLoop?.isActive == true) return
             connectionLoop = launch { runConnectionLoop() }
         }
     }
@@ -196,26 +233,50 @@ open class DiscordWebSocket(
      * Asks the loop to stop waiting out its backoff and try now.
      *
      * The backoff climbs to a minute, which is the right thing while there is no
-     * network and the wrong thing the moment there is something to publish: a
-     * track change is evidence the user is listening, and shouldn't wait on a
-     * timer that was set when the last attempt failed.
+     * network and the wrong thing the moment there is something to publish.
      */
     fun retryNow() {
         if (closed) return
         retrySignal.trySend(Unit)
     }
 
+    /**
+     * Checks the connection after the network changed under it.
+     *
+     * A wifi-to-cellular handover leaves the old TCP connection dead without
+     * closing it, and the heartbeat watchdog would only notice up to a whole
+     * interval (about 41 s) later. A heartbeat now, with a short deadline on its
+     * acknowledgement, finds out in seconds; with no session, the backoff is cut.
+     */
+    fun probe() {
+        if (closed) return
+        val socket = websocket
+        if (!sessionReady.value || socket == null) {
+            connect()
+            retryNow()
+            return
+        }
+        launch {
+            val sentAt = timing.clock()
+            awaitingAck = true
+            if (!sendHeartBeat()) {
+                dropSocket("probe could not be written", socket)
+                return@launch
+            }
+            delay(timing.probeTimeoutMs)
+            if (lastAckAt < sentAt) dropSocket("no acknowledgement after a network change", socket)
+        }
+    }
+
     private suspend fun runConnectionLoop() {
-        var backoff = INITIAL_RECONNECT_DELAY.inWholeMilliseconds
+        var backoff = timing.initialReconnectDelayMs
         while (currentCoroutineContext().isActive && !closed) {
-            // A resume URL is only worth using while its session might still be
-            // alive; every path that invalidates the session clears it, so
-            // reaching for it here can't strand us on a dead one.
             val url = resumeGatewayUrl ?: gatewayUrl
             var connected = false
+            var reachedSession = false
             var closeCode: Int? = null
             try {
-                logger.info("Connecting to Discord Gateway at $url")
+                logger.info("Gateway: connecting")
                 val session = client.webSocketSession(url) {
                     header("User-Agent", "Discord-Android/314013;RNA")
                     header("Accept-Language", "en-US")
@@ -224,44 +285,53 @@ open class DiscordWebSocket(
                 }
                 websocket = session
                 connected = true
-                backoff = INITIAL_RECONNECT_DELAY.inWholeMilliseconds
-                logger.info("Successfully connected to Discord Gateway.")
                 // Runs until the socket closes or errors, which is the only way
-                // out of an attempt — including the heartbeat watchdog's, which
-                // works by cancelling the session underneath this.
+                // out of an attempt — including the watchdog's, which works by
+                // cancelling the session underneath this.
                 session.incoming.receiveAsFlow().collect { frame ->
                     if (frame is Frame.Text) {
                         val text = frame.readText()
-                        // Per frame, so one payload this build doesn't
-                        // understand — an opcode or event Discord added since —
+                        // Per frame, so one payload this build doesn't understand
                         // can't take the connection down with it.
-                        runCatching { onMessage(json.decodeFromString(text)) }
-                            .onFailure { logger.warning("Gateway: bad payload: ${it.message}") }
+                        runCatching { onMessage(text) }
+                            .onFailure {
+                                if (it is CancellationException) throw it
+                                logger.warning("Gateway: unreadable payload (${it.javaClass.simpleName})")
+                            }
+                        if (sessionReady.value) reachedSession = true
                     }
                 }
                 val reason = session.closeReason.await()
                 closeCode = reason?.code?.toInt()
-                logger.warning(
-                    "Gateway closed with code: ${reason?.code}, reason: ${reason?.message}",
-                )
+                logger.warning("Gateway: closed with code ${reason?.code}")
             } catch (cancellation: CancellationException) {
-                throw cancellation
+                // Dropping a socket cancels the session. If that cancellation
+                // surfaces here it is the socket's, not ours, and rethrowing it
+                // would end this loop with nothing left to reconnect. Only a
+                // cancellation of this coroutine itself stops the loop.
+                currentCoroutineContext().ensureActive()
+                logger.info("Gateway: socket dropped")
             } catch (e: Exception) {
-                logger.warning("Gateway connection error: ${e.message}")
+                logger.warning("Gateway: connection error (${e.javaClass.simpleName})")
             } finally {
                 teardownSocket()
             }
 
             if (closed) break
 
-            // 4003/4004 mean the token is not usable any more. Reconnecting with the same
-            // token only repeats the rejection, which looked like a presence that kept
-            // dropping and never came back; stop and leave the next sign-in to a fresh
-            // DiscordRPC instead of looping for the life of the service.
-            if (closeCode == 4003 || closeCode == 4004) {
-                logger.severe("Gateway: authentication rejected (close $closeCode); a fresh sign-in is needed")
-                closed = true
-                break
+            when (val action = closeAction(closeCode)) {
+                CloseAction.AUTH_REJECTED, CloseAction.FATAL -> {
+                    // Retrying with the same token or the same payload only repeats the
+                    // rejection: stop, instead of looping for the life of the service.
+                    logger.severe("Gateway: closed for good (code $closeCode)")
+                    if (action == CloseAction.AUTH_REJECTED) mutableAuthRejected.value = true
+                    closed = true
+                    lastPresence = null
+                    break
+                }
+                CloseAction.NEW_SESSION -> forgetSession()
+                CloseAction.RATE_LIMITED -> backoff = backoff.coerceAtLeast(timing.rateLimitedDelayMs)
+                CloseAction.RESUME -> Unit
             }
 
             // An attempt that died before it ever opened is evidence the resume
@@ -269,26 +339,24 @@ open class DiscordWebSocket(
             // the base gateway will always take a fresh identify.
             if (!connected) forgetSession()
 
+            // Only a session that actually came up proves the next attempt will
+            // work. Resetting on a bare socket open let a gateway that accepts
+            // and immediately closes be redialled every second, for ever.
+            if (reachedSession) backoff = timing.initialReconnectDelayMs
+
             if (immediateRetry) {
                 immediateRetry = false
                 continue
             }
-            logger.info("Gateway: reconnecting in ${backoff}ms")
-            // A wait, not a sleep: retryNow() cuts it short.
-            withTimeoutOrNull(backoff) { retrySignal.receive() }
-            backoff = (backoff * 2).coerceAtMost(MAX_RECONNECT_DELAY.inWholeMilliseconds)
+            // Jittered, so a Discord-wide disconnect doesn't bring every phone back at once.
+            val wait = (backoff * Random.nextDouble(0.8, 1.2)).toLong()
+            logger.info("Gateway: reconnecting in ${wait}ms")
+            withTimeoutOrNull(wait) { retrySignal.receive() }
+            backoff = (backoff * 2).coerceAtMost(timing.maxReconnectDelayMs)
         }
     }
 
-    /**
-     * Puts the socket and everything keyed to it back to a known-down state.
-     *
-     * Unconditional, and on every exit path, because the flag saying whether
-     * there was a connection is what [connect] and [sendActivity] read: leaving
-     * it set after a failure — which the old error path did, having returned
-     * early before clearing it — made every later attempt to connect a no-op
-     * and every push a wait for a socket that no longer existed.
-     */
+    /** Puts the socket and everything keyed to it back to a known-down state. */
     private fun teardownSocket() {
         sessionReady.value = false
         awaitingAck = false
@@ -308,105 +376,104 @@ open class DiscordWebSocket(
 
     /**
      * Takes down the current socket so [runConnectionLoop] moves on to its next
-     * attempt. Cancelling the session is what ends the frame pump.
+     * attempt. With [expected], only if that socket is still the current one: a
+     * watchdog that fires late must not take down the connection that replaced
+     * the one it was watching.
      */
-    private fun dropSocket(why: String) {
+    private fun dropSocket(why: String, expected: DefaultClientWebSocketSession? = null) {
+        val socket = websocket ?: return
+        if (expected != null && socket !== expected) return
         logger.warning("Gateway: dropping socket ($why)")
         sessionReady.value = false
-        websocket?.cancel()
+        socket.cancel()
     }
 
-    private suspend fun onMessage(payload: Payload) {
-        logger.info("Gateway received: op=${payload.op}, seq=${payload.s}, event=${payload.t}")
-        payload.s?.let {
-            sequence = it
-        }
-        when (payload.op) {
-            DISPATCH -> payload.handleDispatch()
+    private suspend fun onMessage(text: String) {
+        // The header first, without building a tree of `d`: a user session is sent
+        // every message and presence of every server the account is in, and only
+        // a handful of payloads here need their body.
+        val header = json.decodeFromString<PayloadHeader>(text)
+        if (logger.isLoggable(Level.FINE)) logger.fine("Gateway: op=${header.op} event=${header.t}")
+        header.s?.let { sequence = it }
+        when (header.op) {
+            DISPATCH -> when (header.t) {
+                "READY" -> json.decodeFromString<Payload>(text).d?.let { onReady(json.decodeFromJsonElement(it)) }
+                "RESUMED" -> {
+                    logger.info("Gateway: session resumed")
+                    onSessionReady()
+                }
+                else -> Unit
+            }
             HEARTBEAT -> sendHeartBeat()
             HEARTBEAT_ACK -> {
                 awaitingAck = false
-                lastAckAt = elapsedRealtimeMs()
+                lastAckAt = timing.clock()
             }
             RECONNECT -> reconnectWebSocket()
-            INVALID_SESSION -> handleInvalidSession()
-            HELLO -> payload.handleHello()
-            else -> {}
+            INVALID_SESSION -> handleInvalidSession(json.decodeFromString<Payload>(text).d)
+            HELLO -> json.decodeFromString<Payload>(text).d?.let { handleHello(json.decodeFromJsonElement(it)) }
+            else -> Unit
         }
     }
 
-    open fun Payload.handleDispatch() {
-        when (this.t.toString()) {
-            "READY" -> {
-                val ready = this.d?.let { json.decodeFromJsonElement<Ready>(it) } ?: return
-                sessionId = ready.sessionId
-                resumeGatewayUrl = ready.resumeGatewayUrl + "/?v=9&encoding=json"
-                logger.info(
-                    "Gateway READY: resume_gateway_url updated to $resumeGatewayUrl, " +
-                        "session_id updated to $sessionId",
-                )
-                onSessionReady()
-                return
-            }
+    private fun onReady(ready: Ready) {
+        sessionId = ready.sessionId
+        // A READY without a resume URL keeps the base gateway: appending to a null
+        // used to dial "null/?v=9…", which cost a failed attempt on every drop.
+        resumeGatewayUrl = ready.resumeGatewayUrl?.takeIf { it.isNotBlank() }?.let { "${it.trimEnd('/')}/?v=9&encoding=json" }
+        logger.info("Gateway: ready")
+        onSessionReady()
+    }
 
-            "RESUMED" -> {
-                logger.info("Gateway: Session Resumed")
-                onSessionReady()
-            }
-
-            else -> {}
-        }
+    /** Opens the session for presences and puts the last one back up. */
+    private fun onSessionReady() {
+        invalidSessionsInARow = 0
+        lastAckAt = timing.clock()
+        sessionReady.value = true
+        // Through publishLatest, which reads the newest presence when it sends: a
+        // replay captured here and sent later could land over a newer push.
+        if (lastPresence != null) launch { publishLatest() }
     }
 
     /**
-     * Opens the session for presences and puts the last one back up.
-     *
-     * The replay is the difference between a dropped connection costing a blink
-     * and costing the rest of the song: Discord discards a presence with the
-     * session that set it, and nothing else here would send another until the
-     * queue moved on.
+     * Discord says the session is gone. Its `d` says whether a RESUME may still
+     * work; either way it asks for a random 1–5 s wait first. The old handler
+     * always re-identified after 150 ms, and a session that kept being refused
+     * did so in a tight loop — each one an IDENTIFY, which Discord limits per
+     * account. A few in a row now hand over to the reconnect backoff instead.
      */
-    private fun onSessionReady() {
-        lastAckAt = elapsedRealtimeMs()
-        sessionReady.value = true
-        val presence = lastPresence ?: return
+    private suspend fun handleInvalidSession(d: JsonElement?) {
+        val resumable = runCatching { d?.jsonPrimitive?.booleanOrNull }.getOrNull() == true
+        val socket = websocket
+        invalidSessionsInARow++
+        if (invalidSessionsInARow > MAX_INVALID_SESSIONS_IN_A_ROW) {
+            forgetSession()
+            dropSocket("sessions keep being invalidated", socket)
+            return
+        }
+        logger.warning("Gateway: invalid session (resumable=$resumable)")
+        if (!resumable) forgetSession()
+        delay(Random.nextLong(timing.invalidSessionMinDelayMs, timing.invalidSessionMaxDelayMs + 1))
+        if (websocket !== socket) return
+        if (resumable && !sessionId.isNullOrBlank()) sendResume() else sendIdentify()
+    }
+
+    private fun handleHello(hello: Heartbeat) {
+        heartbeatInterval = hello.heartbeatInterval
+        val socket = websocket ?: return
         launch {
-            logger.info("Gateway: replaying presence onto the new session")
-            runCatching { sendPresence(presence) }
+            // Handshake first, then heartbeats — the order Discord's own client uses.
+            if (sequence > 0 && !sessionId.isNullOrBlank()) sendResume() else sendIdentify()
         }
+        startHeartbeatJob(heartbeatInterval, socket)
     }
 
-    private suspend fun handleInvalidSession() {
-        logger.warning("Gateway: Handling Invalid Session. Sending Identify after 150ms")
-        // Cleared first: the session these named is the one Discord has just
-        // told us is gone, and keeping them would resume against it again.
-        forgetSession()
-        delay(150)
-        sendIdentify()
-    }
-
-    private suspend fun Payload.handleHello() {
-        val data = this.d ?: return
-        heartbeatInterval = json.decodeFromJsonElement<Heartbeat>(data).heartbeatInterval
-        logger.info("Gateway: Setting heartbeatInterval=$heartbeatInterval")
-        // Handshake first, then heartbeats — the order Discord's own client uses,
-        // and not worth deviating from. A gateway that answers the handshake with
-        // silence is still caught: the watchdog starts on the next line and gives
-        // up on an unacknowledged heartbeat one interval later.
-        if (sequence > 0 && !sessionId.isNullOrBlank()) {
-            sendResume()
-        } else {
-            sendIdentify()
-        }
-        startHeartbeatJob(heartbeatInterval)
-    }
-
-    private suspend fun sendHeartBeat() {
-        logger.info("Gateway: Sending $HEARTBEAT with seq: $sequence")
-        send(
-            op = HEARTBEAT,
-            d = if (sequence == 0) "null" else sequence.toString(),
-        )
+    private suspend fun sendHeartBeat(): Boolean {
+        val seq = sequence
+        // An integer, or null before the first dispatch — not the string "42" or
+        // "null" it used to be, which only worked because Discord is lenient.
+        val d: JsonElement = if (seq == 0) JsonNull else JsonPrimitive(seq)
+        return send(op = HEARTBEAT, d = d)
     }
 
     private fun reconnectWebSocket() {
@@ -415,62 +482,59 @@ open class DiscordWebSocket(
     }
 
     private suspend fun sendIdentify() {
-        logger.info("Gateway: Sending $IDENTIFY")
+        logger.info("Gateway: identifying")
+        // The status the user chose rides on the handshake. A hard-coded "online",
+        // not away, flipped a Do-not-disturb or Idle account to Online and took the
+        // phone's notifications away for as long as the first presence took.
+        val chosen = lastPresence
+        val status = chosen?.status ?: "online"
         send(
             op = IDENTIFY,
             d = token.toIdentifyPayload(
                 os = os,
                 browser = browser,
                 device = device,
+                status = status,
+                afk = chosen?.afk ?: (status != "dnd"),
             ),
         )
     }
 
     private suspend fun sendResume() {
-        logger.info("Gateway: Sending $RESUME")
-        send(
-            op = RESUME,
-            d = Resume(
-                seq = sequence,
-                sessionId = sessionId,
-                token = token,
-            ),
-        )
+        logger.info("Gateway: resuming")
+        send(op = RESUME, d = Resume(seq = sequence, sessionId = sessionId, token = token))
     }
 
     /**
-     * Heartbeats, and the only thing that notices a socket which has stopped
-     * carrying traffic without being closed.
-     *
-     * Discord acknowledges every heartbeat. One going unanswered for a whole
-     * interval means the connection is gone whatever the socket claims, and the
-     * only recovery is to build a new one — so the watchdog drops this one and
-     * lets [runConnectionLoop] take it from there.
+     * Heartbeats, and the main thing that notices a socket which has stopped
+     * carrying traffic without being closed. The first one waits a random part
+     * of an interval, as Discord asks, so reconnecting clients spread out.
      */
-    private fun startHeartbeatJob(interval: Long) {
+    private fun startHeartbeatJob(interval: Long, socket: DefaultClientWebSocketSession) {
         heartbeatJob?.cancel()
         awaitingAck = false
-        lastAckAt = elapsedRealtimeMs()
+        lastAckAt = timing.clock()
         heartbeatJob = launch {
+            delay((interval * Random.nextDouble(0.0, 1.0)).toLong())
             while (isActive) {
                 if (awaitingAck) {
-                    dropSocket("heartbeat went unacknowledged")
+                    dropSocket("heartbeat went unacknowledged", socket)
                     return@launch
                 }
                 awaitingAck = true
-                sendHeartBeat()
+                if (!sendHeartBeat()) {
+                    dropSocket("heartbeat could not be written", socket)
+                    return@launch
+                }
                 delay(interval)
             }
         }
     }
 
     /**
-     * Whether a presence sent right now would actually reach Discord.
-     *
-     * The ack age is part of the answer and not a refinement of it. A socket
-     * whose peer has gone away still reports itself open and still accepts
-     * writes, so a check that only asked the socket returned true for a
-     * connection that had been dead since the screen went off.
+     * Whether a presence sent right now would actually reach Discord. The ack age
+     * is part of the answer: a socket whose peer has gone away still reports
+     * itself open and still accepts writes.
      */
     private fun isSocketConnectedToAccount(): Boolean =
         sessionReady.value && websocket?.isActive == true && !isStale()
@@ -478,26 +542,17 @@ open class DiscordWebSocket(
     private fun isStale(): Boolean {
         val interval = heartbeatInterval
         if (interval <= 0L || lastAckAt == 0L) return false
-        val sinceAckMs = elapsedRealtimeMs() - lastAckAt
-        return sinceAckMs > interval + STALE_GRACE.inWholeMilliseconds
+        val sinceAckMs = timing.clock() - lastAckAt
+        return sinceAckMs > interval + timing.staleGraceMs
     }
 
     fun isWebSocketConnected(): Boolean = isSocketConnectedToAccount()
 
-    /** Returns whether the frame was handed to a live socket. */
+    /** Returns whether the frame was handed to a live socket. Logs the opcode, never the payload. */
     private suspend inline fun <reified T> send(op: OpCode, d: T?): Boolean {
         val socket = websocket?.takeIf { it.isActive } ?: return false
-        val payload = json.encodeToString(
-            Payload(
-                op = op,
-                d = json.encodeToJsonElement(d),
-            ),
-        )
-        if (op == IDENTIFY) {
-            logger.info("Gateway sending payload: [REDACTED IDENTIFY PAYLOAD]")
-        } else {
-            logger.info("Gateway sending payload: $payload")
-        }
+        val payload = json.encodeToString(Payload.serializer(), Payload(op = op, d = json.encodeToJsonElement(d)))
+        if (logger.isLoggable(Level.FINE)) logger.fine("Gateway: sending op=$op")
         // A socket that has just dropped throws its close cause at the next write.
         return try {
             socket.send(Frame.Text(payload))
@@ -505,13 +560,13 @@ open class DiscordWebSocket(
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (e: Exception) {
-            logger.warning("Gateway: send failed: ${e.message}")
+            logger.warning("Gateway: send failed (${e.javaClass.simpleName})")
             false
         }
     }
 
     fun close() {
-        closed = true
+        synchronized(loopLock) { closed = true }
         sessionReady.value = false
         lastPresence = null
         heartbeatJob?.cancel()
@@ -522,58 +577,49 @@ open class DiscordWebSocket(
         val socket = websocket
         websocket = null
         // Closed rather than cancelled, and waited on: a presence-clear was very
-        // likely queued a moment ago by KizzyRPC.close(), and only a graceful
-        // close flushes the outgoing frames before the connection goes. Bounded
-        // so a socket that is already unreachable can't hold up a teardown.
+        // likely queued a moment ago, and only a graceful close flushes the
+        // outgoing frames before the connection goes. Bounded so a socket that is
+        // already unreachable can't hold up a teardown.
         runBlocking {
-            withTimeoutOrNull(CLOSE_TIMEOUT) {
+            withTimeoutOrNull(timing.closeTimeoutMs) {
                 runCatching { socket?.close(CloseReason(CloseReason.Codes.NORMAL, "Client closed")) }
             }
         }
         socket?.cancel()
         supervisor.cancel()
         runCatching { client.close() }
-        logger.info("Gateway: Connection to gateway closed")
+        logger.info("Gateway: closed")
     }
 
     /**
      * Publishes [presence], waiting for a usable session if there isn't one yet.
      *
-     * Bounded, unlike the poll it replaces. A push that times out is not lost
-     * work: the presence it was carrying is the one [onSessionReady] replays
-     * when a session does come back, so giving up here costs nothing that
-     * waiting forever would have saved.
+     * Bounded: a push that times out is not lost work, because the presence it
+     * was carrying is the one [onSessionReady] replays when a session comes back.
      */
     suspend fun sendActivity(presence: Presence) {
         lastPresence = presence
         if (closed) return
         // A socket that has gone quiet reports itself open, so it has to be
-        // dropped rather than waited on — otherwise this returns "sent" for a
-        // presence nobody received.
+        // dropped rather than waited on.
         if (sessionReady.value && isStale()) dropSocket("stale before a presence push")
         connect()
         retryNow()
-        val ready = withTimeoutOrNull(SESSION_WAIT_TIMEOUT.inWholeMilliseconds) {
+        val ready = withTimeoutOrNull(timing.sessionWaitTimeoutMs) {
             sessionReady.first { it }
         }
         if (ready == null) {
-            logger.warning("Gateway: no session for presence push; it will be replayed on reconnect")
+            logger.warning("Gateway: no session for a presence push; it will be replayed on reconnect")
             return
         }
-        sendPresence(presence)
+        publishLatest()
     }
 
     /**
      * Publishes an activity-less presence, which is how Discord is told to clear
-     * the card, and never waits for a session to do it.
-     *
-     * The distinction from [sendActivity] is deliberate. A presence lives only as
-     * long as the gateway session that set it, so with the socket already down
-     * there is nothing left on Discord to clear — dialling one purely to say
-     * nothing would hold up the caller, and the caller here is a pause or a
-     * teardown. Recording it as [lastPresence] is the part that still matters:
-     * it makes the *clear* the thing a later reconnect replays, so a socket that
-     * dropped while paused can't come back advertising a stopped track.
+     * the card, and never waits for a session to do it: a presence lives only as
+     * long as the session that set it, so with none there is nothing to clear.
+     * Recording it as [lastPresence] makes the *clear* what a reconnect replays.
      */
     suspend fun clearActivity(status: String? = null) {
         // The card goes, the chosen status stays: a pause must not put the account back to online.
@@ -581,41 +627,76 @@ open class DiscordWebSocket(
         val presence = Presence(activities = emptyList(), afk = chosen != "dnd", status = chosen)
         lastPresence = presence
         if (closed || !isSocketConnectedToAccount()) return
-        sendPresence(presence)
+        publishLatest()
     }
 
-    private suspend fun sendPresence(presence: Presence) {
-        // Discord rate-limits presence updates, and there are two routes to
-        // sending one: this call, and the replay a fresh session triggers. On a
-        // reconnect both fire with the same payload, so the second is dropped.
-        if (deliveredPresence == presence) {
-            logger.info("Gateway: presence unchanged on this session; not resending")
-            return
-        }
-        logger.info("Gateway: Sending $PRESENCE_UPDATE")
-        // Recorded only if the frame actually left, so a push that arrived just
-        // as the socket went down isn't remembered as delivered — and is
-        // therefore still eligible for the replay onto the next session.
-        if (send(op = PRESENCE_UPDATE, d = presence)) {
-            deliveredPresence = presence
+    /**
+     * Sends whatever [lastPresence] is *now*, unless this session already shows it.
+     *
+     * One caller at a time, and the presence read inside the lock, so a slower
+     * caller can only ever send something newer than what went before it. Rate
+     * limited to [Timing.presenceBurst] updates and then one per
+     * [Timing.presenceRefillMs]; while it waits, newer presences replace the one
+     * it was going to send, so skipping through ten tracks costs a handful of
+     * frames, not ten, and never trips Discord's rate limit (close 4008).
+     */
+    private suspend fun publishLatest() {
+        publishLock.withLock {
+            while (true) {
+                val presence = lastPresence ?: return
+                if (closed || !isSocketConnectedToAccount()) return
+                // Timestamps are recomputed on every push, so an exact comparison
+                // never matched: a seek of a few hundred ms, a codec report or a
+                // speed blend resent an identical card.
+                val delivered = deliveredPresence
+                if (delivered != null && delivered.isEquivalentTo(presence, timing.timestampToleranceMs)) return
+                val wait = takePresenceToken()
+                if (wait > 0) {
+                    delay(wait)
+                    continue
+                }
+                // Recorded only if the frame actually left, so a push that arrived just
+                // as the socket went down is still eligible for the replay.
+                if (send(op = PRESENCE_UPDATE, d = presence)) deliveredPresence = presence
+                return
+            }
         }
     }
+
+    /** Takes one presence update from the allowance; returns 0, or how long to wait for one. */
+    private fun takePresenceToken(): Long {
+        val now = timing.clock()
+        val refill = (now - (presenceTokensAt ?: now)).toDouble() / timing.presenceRefillMs
+        presenceTokens = (presenceTokens + refill).coerceAtMost(timing.presenceBurst.toDouble())
+        presenceTokensAt = now
+        if (presenceTokens >= 1.0) {
+            presenceTokens -= 1.0
+            return 0L
+        }
+        return ((1.0 - presenceTokens) * timing.presenceRefillMs).toLong().coerceAtLeast(1L)
+    }
+
+    internal enum class CloseAction { RESUME, NEW_SESSION, RATE_LIMITED, AUTH_REJECTED, FATAL }
 
     companion object {
-        private val INITIAL_RECONNECT_DELAY = 1.seconds
-        private val MAX_RECONNECT_DELAY = 60.seconds
+        const val DEFAULT_GATEWAY_URL = "wss://gateway.discord.gg/?v=9&encoding=json"
+
+        /** After this many INVALID_SESSIONs with no READY, the backoff takes over. */
+        private const val MAX_INVALID_SESSIONS_IN_A_ROW = 3
 
         /**
-         * How far past a heartbeat interval an unacknowledged socket is given
-         * before it counts as dead. Covers a slow round trip on a bad mobile
-         * connection without letting a genuinely dead one linger.
+         * What a close code means for the next attempt. Discord's gateway codes:
+         * 4003/4004 the token is not accepted; 4010–4014 a payload this client
+         * will send again unchanged; 4007/4009 and a normal close end the
+         * session; 4008 is a rate limit. Anything else resumes.
          */
-        private val STALE_GRACE = 15.seconds
-
-        /** How long a presence push waits for a session before deferring to the replay. */
-        private val SESSION_WAIT_TIMEOUT = 20.seconds
-
-        private val CLOSE_TIMEOUT = 2.seconds
+        internal fun closeAction(code: Int?): CloseAction = when (code) {
+            4003, 4004 -> CloseAction.AUTH_REJECTED
+            4010, 4011, 4012, 4013, 4014 -> CloseAction.FATAL
+            4007, 4009, 1000, 1001 -> CloseAction.NEW_SESSION
+            4008 -> CloseAction.RATE_LIMITED
+            else -> CloseAction.RESUME
+        }
     }
 }
 
@@ -634,4 +715,6 @@ private val androidElapsedRealtime: java.lang.reflect.Method? = runCatching {
 
 internal fun elapsedRealtimeMs(): Long =
     androidElapsedRealtime?.let { runCatching { it.invoke(null) as Long }.getOrNull() }
+        // The JVM's stub of the Android class answers 0; a real device never does.
+        ?.takeIf { it > 0L }
         ?: (System.nanoTime() / 1_000_000L)

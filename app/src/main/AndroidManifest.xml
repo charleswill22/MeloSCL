@@ -26,6 +26,10 @@
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <!-- Tap to Listen: a room link handed over NFC. Melo installs and runs without NFC. -->
     <uses-permission android:name="android.permission.NFC" />
+    <!-- Analytics merges in Advertising ID permissions; Advertising ID collection is off, so they are removed. -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_AD_ID" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_ATTRIBUTION" tools:node="remove" />
     <uses-feature android:name="android.hardware.nfc" android:required="false" />
     <uses-feature android:name="android.hardware.nfc.hce" android:required="false" />
 

@@ -213,6 +213,7 @@ internal object TtmlLyricsParser {
         val minutes = totalSeconds / 60
         val seconds = totalSeconds % 60
         val hundredths = (timeMs % 1_000) / 10
-        return String.format("%02d:%02d.%02d", minutes, seconds, hundredths)
+        // ASCII digits whatever the phone's language: the LRC parser reads only those.
+        return String.format(java.util.Locale.ROOT, "%02d:%02d.%02d", minutes, seconds, hundredths)
     }
 }

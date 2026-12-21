@@ -75,7 +75,7 @@ import `in`.melo.ui.theme.MeloLayout
 import `in`.melo.presentation.components.MeloTonalIconButton
 import `in`.melo.presentation.components.MeloFilledButton
 
-val defaultShape = MeloLayout.PanelShape // Fallback shape
+val defaultShape get() = MeloLayout.PanelShape // Fallback shape
 val genHeight = 42.dp
 
 @Composable
@@ -102,6 +102,9 @@ fun LibraryActionRow(
     moreMenu: (@Composable () -> Unit)? = null,
 ) {
     val shouldShowImport = isPlaylistTab && showImportButton
+    // Under Google the Playlists tab's floating action button makes a new playlist, so the row
+    // leaves out its own New button rather than offering the same action twice.
+    val hideNewButton = isPlaylistTab && `in`.melo.ui.theme.isMaterialDesign()
 
     Row(
         modifier = modifier
@@ -145,7 +148,7 @@ fun LibraryActionRow(
                     val buttonContentColor = MaterialTheme.colorScheme.onPrimary
                     
                     val dent = rememberPressDent()
-                    MeloFilledButton(
+                    if (!hideNewButton) MeloFilledButton(
                         onClick = onMainActionClick,
                         interactionSource = dent.interactions,
                         shape = RoundedCornerShape(
@@ -210,13 +213,13 @@ fun LibraryActionRow(
                         )
                     ) {
                         Row(modifier = Modifier.height(genHeight), verticalAlignment = Alignment.CenterVertically) {
-                            Spacer(modifier = Modifier.width(8.dp))
+                            if (!hideNewButton) Spacer(modifier = Modifier.width(8.dp))
 
                             MeloFilledButton(
                                 onClick = onImportM3uClick,
                                 shape = RoundedCornerShape(
-                                    topStart = importButtonStartCorner,
-                                    bottomStart = importButtonStartCorner,
+                                    topStart = if (hideNewButton) outerCorner else importButtonStartCorner,
+                                    bottomStart = if (hideNewButton) outerCorner else importButtonStartCorner,
                                     topEnd = 26.dp,
                                     bottomEnd = 26.dp
                                 ),

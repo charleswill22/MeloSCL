@@ -97,6 +97,8 @@ object AddonResolver {
     private const val STREAM_ATTEMPTS = 3
     /** A lossless request still accepts a row within this much of the target's length. */
     private const val SAME_RECORDING_SEC = 3
+    /** Rows this close to the queued track's runtime are the same recording; quality picks between them. */
+    private const val SAME_RUNTIME_SEC = 2
 
     /** Which add-on row each track matched, so playing it again costs one stream call. */
     private val matched = ConcurrentHashMap<String, Pair<String, AddonTrack>>()
@@ -266,8 +268,14 @@ object AddonResolver {
     /** Hi-res ahead of CD quality ahead of lossy, keeping the match order within each. */
     internal fun preferred(matches: List<AddonTrack>, target: AddonMatcher.Target, sameLengthSec: Int): List<AddonTrack> {
         val sameLength = matches.filter { AddonMatcher.withinSeconds(it, target, sameLengthSec) }
-        return sameLength.ifEmpty { matches }
-            .filterNot { it.isDolbyAtmos }
+        val pool = sameLength.ifEmpty { matches }.filterNot { it.isDolbyAtmos }
+        // Quality only chooses between rows that are the same recording as far as anything shows:
+        // the queued track's own album, then a runtime within a couple of seconds of its own. A
+        // better-sounding row from another release (another language) never wins on quality.
+        val sameAlbum = pool.filter { AddonMatcher.sameAlbum(target.album, it.album) }
+        val ofAlbum = sameAlbum.ifEmpty { pool }
+        val sameRuntime = ofAlbum.filter { AddonMatcher.withinSeconds(it, target, SAME_RUNTIME_SEC) }
+        return sameRuntime.ifEmpty { ofAlbum }
             .sortedByDescending { if (it.isHiRes) 2 else if (it.isLossless) 1 else 0 }
     }
 

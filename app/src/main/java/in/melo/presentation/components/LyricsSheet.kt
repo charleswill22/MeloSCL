@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.components
 
+import `in`.melo.ui.theme.MeloMotion
 import `in`.melo.sharedui.adaptive.readableWidth
 import `in`.melo.ui.glass.MeloAlertDialog
 import `in`.melo.presentation.icons.MeloIcons
@@ -489,7 +490,7 @@ fun LyricsSheet(
             dampingRatio = Spring.DampingRatioLowBouncy
         )
     } else {
-        tween(durationMillis = 450, easing = FastOutSlowInEasing)
+        tween(durationMillis = MeloMotion.Slow, easing = FastOutSlowInEasing)
     }
 
     var showFetchLyricsDialog by remember { mutableStateOf(false) }
@@ -724,7 +725,7 @@ fun LyricsSheet(
                         }
 
                         coroutineScope.launch {
-                             swipeProgress.animateTo(0f, tween(200))
+                             swipeProgress.animateTo(0f, tween(MeloMotion.Standard))
                              dragOffset = 0f
                         }
                     },
@@ -732,7 +733,7 @@ fun LyricsSheet(
                         isSwipeActive = false
                         dragOffset = 0f
                         coroutineScope.launch {
-                            swipeProgress.animateTo(0f, tween(200))
+                            swipeProgress.animateTo(0f, tween(MeloMotion.Standard))
                         }
                     },
                     onDrag = { change, dragAmount ->

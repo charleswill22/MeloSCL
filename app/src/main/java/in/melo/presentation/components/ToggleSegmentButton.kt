@@ -8,6 +8,7 @@
  */
 package `in`.melo.presentation.components
 
+import `in`.melo.ui.theme.MeloMotion
 import `in`.melo.presentation.icons.meloPainter
 import `in`.melo.ui.theme.MeloAlpha
 import `in`.melo.ui.theme.MeloLayout
@@ -212,7 +213,7 @@ private fun ToggleSegmentButtonContainer(
     val targetBgColor = if (active) activeColor else inactiveColor
     val bgColor by animateColorAsState(
         targetValue = if (enabled) targetBgColor else targetBgColor.copy(alpha = MeloAlpha.Tertiary),
-        animationSpec = tween(durationMillis = 250),
+        animationSpec = tween(durationMillis = MeloMotion.Standard),
         label = ""
     )
     val cornerRadius by animateDpAsState(

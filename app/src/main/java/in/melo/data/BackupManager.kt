@@ -15,6 +15,8 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import `in`.melo.data.preferences.dataStore
 import android.util.Base64
 import `in`.melo.data.addons.AddonStore
 import `in`.melo.data.librivox.AudiobookProgress
@@ -32,7 +34,8 @@ import org.json.JSONObject
 /**
  * What a backup holds: settings, pins, local playlists with their cover pictures, search history,
  * equalizer, the Library's arrangement, liked YouTube Music tracks and followed artists, add-ons,
- * listening history and the places kept in audiobooks. Sections a backup lacks leave this phone's
+ * listening history, the places kept in audiobooks, the lyrics display options, and the songs rated
+ * down, playlist sorts and lyrics timing. Sections a backup lacks leave this phone's
  * as they are. It never holds an account's session (Spotify, YouTube, Discord, scrobbling), nor
  * any audio.
  */
@@ -54,6 +57,8 @@ class BackupManager(
 
     private val app = context.applicationContext
     private val settings = SettingsStore.get(app)
+
+    private val uiPrefs get() = app.getSharedPreferences("ui_settings", Context.MODE_PRIVATE)
 
     private val coverDirectory get() = File(app.filesDir, "playlist-covers")
 
@@ -83,6 +88,10 @@ class BackupManager(
                 put("addons", JSONArray(AddonStore.get(app).exportJson()))
                 put("audiobooks", JSONArray(AudiobookProgress.exportJson(app)))
                 history?.let { put("listeningHistory", it.exportJson()) }
+                put("listeningStats", `in`.melo.data.stats.ListeningStats.store(app).exportJson())
+                // The lyrics screen's display options, and the songs rated down, playlist sorts and lyrics timing.
+                put("lyricsDisplay", BackupPrefs.encode(app.dataStore.data.first().asMap().mapKeys { it.key.name }))
+                put("uiSettings", BackupPrefs.encode(uiPrefs.all.filterKeys(BackupPrefs::isUiChoice)))
             }
             .toString(2)
     }
@@ -126,8 +135,41 @@ class BackupManager(
         restoredAddons?.let { AddonStore.get(app).replaceAll(it) }
         restoredBooks?.let { AudiobookProgress.restore(app, it) }
         restoredHistory?.let { history?.replaceAll(it) }
+        root.optJSONObject("listeningStats")?.let { `in`.melo.data.stats.ListeningStats.store(app).replaceAll(it) }
         // Backups from before the Library kept its arrangement leave the current one alone.
         root.optJSONObject("library")?.let { saved -> library?.update { decodeLibraryPrefs(saved.toString()) } }
+        root.optJSONObject("lyricsDisplay")?.let { saved ->
+            val values = BackupPrefs.decode(saved)
+            app.dataStore.edit { store ->
+                store.clear()
+                values.forEach { (name, value) ->
+                    when (value) {
+                        is Boolean -> store[booleanPreferencesKey(name)] = value
+                        is Int -> store[intPreferencesKey(name)] = value
+                        is Long -> store[longPreferencesKey(name)] = value
+                        is Float -> store[floatPreferencesKey(name)] = value
+                        is String -> store[stringPreferencesKey(name)] = value
+                        is Set<*> -> store[stringSetPreferencesKey(name)] = value.filterIsInstance<String>().toSet()
+                    }
+                }
+            }
+        }
+        root.optJSONObject("uiSettings")?.let { saved ->
+            val values = BackupPrefs.decode(saved).filterKeys(BackupPrefs::isUiChoice)
+            val editor = uiPrefs.edit()
+            uiPrefs.all.keys.filter(BackupPrefs::isUiChoice).forEach(editor::remove)
+            values.forEach { (key, value) ->
+                when (value) {
+                    is Boolean -> editor.putBoolean(key, value)
+                    is Int -> editor.putInt(key, value)
+                    is Long -> editor.putLong(key, value)
+                    is Float -> editor.putFloat(key, value)
+                    is String -> editor.putString(key, value)
+                    is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+                }
+            }
+            editor.commit()
+        }
         root.optJSONObject("equalizer")?.let { equalizer ->
             app.equalizerDataStore.edit { store ->
                 store.clear()

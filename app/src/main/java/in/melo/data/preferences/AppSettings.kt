@@ -19,12 +19,17 @@ import org.json.JSONObject
 /** Every user-facing preference of the app. Never holds account material. */
 data class AppSettings(
     val themeMode: String = THEME_DARK,
+    /**
+     * The design language: [DESIGN_MELO] (melo's own look), [DESIGN_MATERIAL] (Material 3 /
+     * Material You, which the Google Quick Theme turns on) or [DESIGN_BRUTAL] (Neo-Brutalism, which
+     * the Neo-Brutalism Quick Theme turns on). See [`in`.melo.ui.theme.MeloDesign].
+     */
+    val designSystem: String = DESIGN_MELO,
     val language: String = LANGUAGE_SYSTEM,
     /** Turns off the blur behind the player, lyrics and pages, for older or slower phones. */
     val disableBlur: Boolean = false,
     /** Soft colour from the playing song drifting behind the main pages. */
     val ambientBackground: Boolean = true,
-    val showScrollbar: Boolean = true,
     val playerTheme: String = ThemePreference.GLOBAL,
     val playerArtworkGradient: Boolean = true,
     /** Album, playlist and artist pages are painted in their cover's colours. */
@@ -34,7 +39,6 @@ data class AppSettings(
     /** The next cover dissolves in over the last when the track changes, instead of sliding in. */
     val albumCoverMix: Boolean = true,
     /** Album and playlist pages show the whole cover as a full-width square instead of a cropped banner. */
-    val fullScreenDetailCover: Boolean = false,
     /** Plays a queued track from the first add-on holding the same recording, instead of YouTube Music. */
     val directSourceStream: Boolean = false,
     /** How far, in seconds, an add-on copy's length may differ from the queued track's and still count as it. */
@@ -199,6 +203,14 @@ data class AppSettings(
     val scrobbleDelaySeconds: Int = 180,
     val scrobbleNowPlaying: Boolean = true,
     val scrobblePrimaryArtistOnly: Boolean = false,
+    /** Listening stats look up each top artist's genres on Last.fm, sending only the artist's name. */
+    val statsGenres: Boolean = false,
+    /**
+     * Keeps the next song loaded on a second player while one plays, so Next starts it at once.
+     * Off by default: it holds a second player open the whole time, which is being looked at for
+     * the sound cutting out in the background since 1.5.0.
+     */
+    val fasterSkips: Boolean = false,
     /** The language lyrics are translated into; blank follows the app language. */
     val lyricsTranslationLanguage: String = "",
     /** Translates each song's lyrics as soon as they show, without asking from the lyrics menu. */
@@ -224,11 +236,11 @@ data class AppSettings(
         DetailActions.decode(page, if (page == DetailPage.ALBUM) albumActions else playlistActions)
     val homeLayout: List<ShelfConfig> get() = HomeLayout.decode(homeShelves)
     fun toJson(): JSONObject = JSONObject()
-        .put("themeMode", themeMode).put("language", language)
-        .put("disableBlur", disableBlur).put("ambientBackground", ambientBackground).put("showScrollbar", showScrollbar).put("playerTheme", playerTheme)
+        .put("themeMode", themeMode).put("designSystem", designSystem).put("language", language)
+        .put("disableBlur", disableBlur).put("ambientBackground", ambientBackground).put("playerTheme", playerTheme)
         .put("playerArtworkGradient", playerArtworkGradient)
         .put("detailPageTint", detailPageTint)
-        .put("fullScreenCoverArt", fullScreenCoverArt).put("albumCoverMix", albumCoverMix).put("fullScreenDetailCover", fullScreenDetailCover)
+        .put("fullScreenCoverArt", fullScreenCoverArt).put("albumCoverMix", albumCoverMix)
         .put("directSourceStream", directSourceStream).put("addonLengthToleranceSec", addonLengthToleranceSec)
         .put("losslessUpgrade", losslessUpgrade).put("jioSaavn", jioSaavn)
         .put("playerBackdropStyle", playerBackdropStyle).put("playerProgressStyle", playerProgressStyle)
@@ -281,7 +293,7 @@ data class AppSettings(
         .put("glassTint", glassTint).put("glassTintDarkness", glassTintDarkness.toDouble())
         .put("scrobbleMinDuration", scrobbleMinDuration).put("scrobbleDelayPercent", scrobbleDelayPercent.toDouble())
         .put("scrobbleDelaySeconds", scrobbleDelaySeconds).put("scrobbleNowPlaying", scrobbleNowPlaying)
-        .put("scrobblePrimaryArtistOnly", scrobblePrimaryArtistOnly)
+        .put("scrobblePrimaryArtistOnly", scrobblePrimaryArtistOnly).put("statsGenres", statsGenres).put("fasterSkips", fasterSkips)
         .put("lyricsTranslationLanguage", lyricsTranslationLanguage)
         .put("autoTranslateLyrics", autoTranslateLyrics)
         .put("discordRpcEnabled", discordRpcEnabled).put("discordUseDetails", discordUseDetails)
@@ -296,6 +308,16 @@ data class AppSettings(
         const val THEME_SYSTEM = "system"
         const val THEME_LIGHT = "light"
         const val THEME_DARK = "dark"
+        /** Dark's light text on the playing song's colour, darkened. */
+        const val THEME_VIBRANT = "vibrant"
+        /** melo's own look. */
+        const val DESIGN_MELO = "melo"
+        /** Material 3 / Material You. */
+        const val DESIGN_MATERIAL = "material"
+        /** Neo-Brutalism: thick ink borders, hard shadows, loud accents on off-white paper. */
+        const val DESIGN_BRUTAL = "brutal"
+        /** Every design a saved setting may name; anything else reads as [DESIGN_MELO]. */
+        val DESIGNS = setOf(DESIGN_MELO, DESIGN_MATERIAL, DESIGN_BRUTAL)
         const val LANGUAGE_SYSTEM = "system"
         const val TAB_HOME = "home"
         const val TAB_EXPLORE = "explore"
@@ -331,16 +353,16 @@ data class AppSettings(
                 else json.optInt("preloadTracks", d.preloadTracks)
             return AppSettings(
                 themeMode = json.optString("themeMode", d.themeMode),
+                designSystem = json.optString("designSystem", d.designSystem)
+                    .takeIf { it in DESIGNS } ?: d.designSystem,
                 language = json.optString("language", d.language),
                 disableBlur = json.optBoolean("disableBlur", d.disableBlur),
                 ambientBackground = json.optBoolean("ambientBackground", d.ambientBackground),
-                showScrollbar = json.optBoolean("showScrollbar", d.showScrollbar),
                 playerTheme = json.optString("playerTheme", d.playerTheme),
                 playerArtworkGradient = json.optBoolean("playerArtworkGradient", d.playerArtworkGradient),
                 detailPageTint = json.optBoolean("detailPageTint", d.detailPageTint),
                 fullScreenCoverArt = json.optBoolean("fullScreenCoverArt", d.fullScreenCoverArt),
                 albumCoverMix = json.optBoolean("albumCoverMix", d.albumCoverMix),
-                fullScreenDetailCover = json.optBoolean("fullScreenDetailCover", d.fullScreenDetailCover),
                 directSourceStream = json.optBoolean("directSourceStream", d.directSourceStream),
                 addonLengthToleranceSec = json.optInt("addonLengthToleranceSec", d.addonLengthToleranceSec).coerceIn(1, 15),
                 losslessUpgrade = json.optBoolean("losslessUpgrade", d.losslessUpgrade),
@@ -450,6 +472,8 @@ data class AppSettings(
                 scrobbleDelaySeconds = json.optInt("scrobbleDelaySeconds", d.scrobbleDelaySeconds).coerceIn(30, 600),
                 scrobbleNowPlaying = json.optBoolean("scrobbleNowPlaying", d.scrobbleNowPlaying),
                 scrobblePrimaryArtistOnly = json.optBoolean("scrobblePrimaryArtistOnly", d.scrobblePrimaryArtistOnly),
+                statsGenres = json.optBoolean("statsGenres", d.statsGenres),
+                fasterSkips = json.optBoolean("fasterSkips", d.fasterSkips),
                 lyricsTranslationLanguage = json.optString("lyricsTranslationLanguage", d.lyricsTranslationLanguage),
                 autoTranslateLyrics = json.optBoolean("autoTranslateLyrics", d.autoTranslateLyrics),
                 discordUseDetails = json.optBoolean("discordUseDetails", d.discordUseDetails),

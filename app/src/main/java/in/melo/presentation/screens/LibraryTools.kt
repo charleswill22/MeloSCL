@@ -84,7 +84,7 @@ internal fun SourceFilterRows(
     selected: Set<LibrarySource>,
     onChange: (Set<LibrarySource>) -> Unit,
 ) {
-    Column(Modifier.clip(RoundedCornerShape(20.dp)), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.clip(MeloLayout.PanelShape), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         FilterRow(stringResource(R.string.library_filter_all), null, selected.isEmpty()) { onChange(emptySet()) }
         LibrarySource.entries.filter { (counts[it] ?: 0) > 0 || it in selected }.forEach { source ->
             FilterRow(source.label(), counts[source] ?: 0, source in selected) {
@@ -98,7 +98,7 @@ internal fun SourceFilterRows(
 private fun FilterRow(label: String, count: Int?, checked: Boolean, onToggle: () -> Unit) {
     Surface(
         color = if (checked) MaterialTheme.colorScheme.selectedFill else MaterialTheme.colorScheme.controlFill,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+        modifier = Modifier.fillMaxWidth().clip(MeloLayout.ArtworkShape)
             .toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle() }),
     ) {
         Row(
@@ -288,7 +288,7 @@ internal fun SelectionActionCapsule(visible: Boolean, enabled: Boolean, actions:
                     else -> MaterialTheme.colorScheme.onSurface
                 }
                 Column(
-                    Modifier.clip(RoundedCornerShape(22.dp)).clickable(enabled = enabled, role = Role.Button, onClick = action.onClick)
+                    Modifier.clip(`in`.melo.ui.theme.meloRounded(22.dp)).clickable(enabled = enabled, role = Role.Button, onClick = action.onClick)
                         .padding(horizontal = 10.dp, vertical = 8.dp).widthIn(min = 56.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
