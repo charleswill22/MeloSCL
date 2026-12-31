@@ -94,12 +94,13 @@ internal class MeloCarSession : Session() {
     val browser: StateFlow<MediaBrowser?> = mutableBrowser.asStateFlow()
     private var browserFuture: ListenableFuture<MediaBrowser>? = null
     val artCache = CarArtCache(scope)
-    private var tokenRegistered = false
+    private var registeredToken: android.media.session.MediaSession.Token? = null
 
     init {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onCreate(owner: LifecycleOwner) {
                 android.util.Log.i("MeloCarApp", "CarApp API level=${carContext.carAppApiLevel}")
+                registerPlaybackToken()
                 connectBrowser()
             }
 
@@ -121,18 +122,23 @@ internal class MeloCarSession : Session() {
                 val connected = future.get()
                 mutableBrowser.value = connected
                 registerPlaybackToken()
-            }
+                connected.addListener(object : androidx.media3.common.Player.Listener {
+                    override fun onIsPlayingChanged(isPlaying: Boolean) = registerPlaybackToken()
+                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = registerPlaybackToken()
+                })
+            }.onFailure { android.util.Log.w("MeloCarApp", "connectBrowser failed", it) }
         }, carContext.mainExecutor)
     }
 
     fun registerPlaybackToken() {
-        if (tokenRegistered) return
         val platformToken = MeloPlaybackService.activePlatformToken ?: return
+        if (registeredToken == platformToken) return
         runCatching {
             val compatToken = android.support.v4.media.session.MediaSessionCompat.Token.fromToken(platformToken)
             carContext.getCarService(MediaPlaybackManager::class.java).registerMediaPlaybackToken(compatToken)
-            tokenRegistered = true
-        }
+            registeredToken = platformToken
+            android.util.Log.i("MeloCarApp", "Registered playback token: $compatToken")
+        }.onFailure { android.util.Log.w("MeloCarApp", "registerPlaybackToken failed", it) }
     }
 
     fun openNowPlaying() {
@@ -267,7 +273,9 @@ internal class MeloCarHomeScreen(
             .addAction(searchAction())
 
         val browsablePlaylists = playlistItems.filter { it.mediaMetadata.isBrowsable == true }
-        val quickPlaylists = browsablePlaylists.take(5)
+        val spotifyPlaylists = browsablePlaylists.filter { it.mediaId.startsWith("${AutoLibrary.COLLECTION_PREFIX}spotify:") }
+        val otherPlaylists = browsablePlaylists.filterNot { it.mediaId.startsWith("${AutoLibrary.COLLECTION_PREFIX}spotify:") }
+        val quickPlaylists = (spotifyPlaylists + otherPlaylists).take(5)
 
         // Top section: Spotify-style 2-column horizontal bar cards (Liked Songs + top 5 playlists).
         if (carContext.carAppApiLevel >= 9) {
