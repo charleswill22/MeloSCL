@@ -27,6 +27,7 @@ import androidx.car.app.annotations.ExperimentalCarApi
 import androidx.car.app.media.MediaPlaybackManager
 import androidx.car.app.media.model.MediaPlaybackTemplate
 import androidx.car.app.model.Action
+import androidx.car.app.model.CarColor
 import androidx.car.app.model.CarIcon
 import androidx.car.app.model.GridItem
 import androidx.car.app.model.GridSection
@@ -223,6 +224,7 @@ internal class MeloCarHomeScreen(
     private fun searchAction(): Action =
         Action.Builder()
             .setIcon(resourceCarIcon(carContext, R.drawable.ic_car_search))
+            .setBackgroundColor(CarColor.createCustom(0xFF3A3A3C.toInt(), 0xFF3A3A3C.toInt()))
             .setOnClickListener { screenManager.push(MeloCarSearchScreen(carContext, session)) }
             .build()
 
