@@ -25,7 +25,7 @@ enum class CarTab(val key: String) {
     companion object {
         /** Android Auto draws four tabs at most and drops the rest. */
         const val MOST = 4
-        val DEFAULT = listOf(Home, Liked, Playlists, Library).joinToString(",") { it.key }
+        val DEFAULT = listOf(Home, Recent, Playlists, Library).joinToString(",") { it.key }
     }
 }
 

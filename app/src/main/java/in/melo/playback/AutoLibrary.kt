@@ -694,12 +694,27 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
 
     private fun isPodcast(parentId: String) = parentId.startsWith(PODCAST_SHELF_PREFIX) || parentId.startsWith(COLLECTION_PREFIX + YTM_PODCAST_PREFIX)
 
-    /** Home as the app shows it: what was just played, then the shelves of the last home feed. */
+    /** Spotify-style Home: Liked Songs + Spotify playlists as a cover grid right at the top, then home shelves. */
     private fun home(): List<MediaItem> {
         val downloaded = downloadedIds()
-        val recentTitle = context.getString(R.string.home_recent)
-        val recent = recents().also { shown[RECENTS] = it }.take(HOME_RECENTS)
-            .map { trackItem(RECENTS, it, group = recentTitle, downloaded = it.id in downloaded) }
+        val quickTitle = context.getString(R.string.library_tab_playlists)
+        val likedTile = MediaItem.Builder().setMediaId(LIKED)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(context.getString(R.string.liked_title))
+                    .setArtworkUri(resourceUri(R.drawable.ic_car_liked_tile))
+                    .setIsBrowsable(true)
+                    .setIsPlayable(false)
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_PLAYLIST)
+                    .setExtras(itemExtras(quickTitle, STYLE_GRID, downloaded = false))
+                    .build(),
+            ).build()
+        val allPlaylists = playlists()
+        val spotifyPlaylists = allPlaylists.filter { it.id.startsWith("spotify:") }
+        val otherPlaylists = allPlaylists.filterNot { it.id.startsWith("spotify:") }
+        val quickPlaylists = (spotifyPlaylists + otherPlaylists).take(5)
+            .map { collectionItem(it, group = quickTitle, single = true) }
+
         val shelves = homeShelves().flatMapIndexed { index, (title, items) ->
             val parent = HOME_SHELF_PREFIX + index
             shown[parent] = items.filter { it.kind == MusicKind.Track }
@@ -708,7 +723,7 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
                 else collectionItem(item, group = title, single = true)
             }
         }
-        return (recent + shelves).ifEmpty { listOf(note(R.string.auto_empty_home)) }
+        return (listOf(likedTile) + quickPlaylists + shelves).ifEmpty { listOf(note(R.string.auto_empty_home)) }
     }
 
     /** The home feed the app last kept on the device, a few items per shelf. */
