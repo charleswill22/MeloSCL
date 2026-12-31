@@ -128,4 +128,15 @@ class SoundCloudIntegrationTest {
         assertEquals("rt_rotated_token_12345", parsed?.second)
         assertNull(SoundCloudClient.parseRefreshTokenResponse("""{"error":"invalid_grant"}"""))
     }
+
+    @Test
+    fun supportsSoundCloudInChangeSourcePicker() {
+        assertTrue(`in`.melo.data.sources.SourcePicks.canChange("sc:track:987654"))
+        val track = `in`.melo.data.Music("sc:track:987654", "Lost Edit", "GABSS", `in`.melo.data.MusicKind.Track, durationMs = 240_000)
+        val row = `in`.melo.data.sources.SourceSearch.soundCloudRowOf(track)!!
+        assertTrue(row.pick.isSoundCloud)
+        assertEquals(987654L, row.pick.soundCloudTrackId)
+        assertEquals("SoundCloud", row.pick.sourceName)
+        assertEquals(240, row.pick.durationSec)
+    }
 }

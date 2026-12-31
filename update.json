@@ -1,15 +1,15 @@
 {
-    "tag_name":  "v1.6.0-beta.1",
+    "tag_name":  "v1.7.0-beta.1",
     "draft":  false,
     "prerelease":  true,
-    "html_url":  "https://github.com/charleswill22/MeloSCL/releases/tag/v1.6.0-beta.1",
-    "body":  "## Novidades da v1.6.0-beta.1 (Base Melo 1.6.0 Estável)\n\n### Novidades do Melo 1.6.0 oficial\n- **Quick Theme (4 visuais em 1 toque):** Melo, Apple, Google (Material 3 com cores do papel de parede) e Brutalist (Neo-Brutalism claro e escuro), preservando a identidade Verde+Laranja do MeloSCL como padrão.\n- **Prévia ao vivo em Configurações:** veja em tempo real as mudanças nas telas de Player, Aparência e Layout.\n- **Estatísticas de Escuta (Listening Stats):** tempo ouvido, reproduções, horários, dias da semana e top artistas/faixas/álbuns salvos no aparelho e nos backups.\n- **Nova Pesquisa + Botões MeloSCL:** Resultado Principal, seções organizadas e aba Vídeos combinados com os botões rápidos de **Spotify**, **SoundCloud** e **YouTube Music** no topo.\n- **Estabilidade e desempenho:** *Faster skips* agora desligado por padrão (menor consumo de memória), recuperação automática de player travado (#67), QuickJS 1.1.3 com proteção contra crash (#70), Discord Presence mais confiável (#82), correções em Repeat All, Shuffle e LRC offset.\n\n### Mantido do MeloSCL\n- SoundCloud completo (login com renovação automática via oauth_refresh_token, downloads offline, Go+ fallback para YouTube Music, curtidas híbridas e **Curtidas do SoundCloud offline** quando desconectado).\n- Aba **Curtidas** separada, filtro **SoundCloud** na Biblioteca, distorção Liquid Glass no Mini Player, Android Auto e atualizador direto via update.json.",
+    "html_url":  "https://github.com/charleswill22/MeloSCL/releases/tag/v1.7.0-beta.1",
+    "body":  "## Novidades da v1.7.0-beta.1 (Base Melo 1.7.0 + SoundCloud em Trocar Fonte)\n\n### Novidades do MeloSCL nesta versão\n- **SoundCloud integrado ao \"Trocar fonte\" (Change source):** agora ao abrir *Trocar fonte* em qualquer música (Spotify, YouTube Music ou SoundCloud), o app também busca cópias no **SoundCloud**, permitindo ouvir prévia antes de escolher, reproduzir, baixar offline e substituir downloads.\n\n### Novidades do Melo 1.7.0 oficial\n- **Player na tela de bloqueio:** 6 visuais (*Cover*, *Quiet*, *Material*, *Poster*, *Lyrics* e *Night*), controles, letra sincronizada e atalhos personalizáveis.\n- **Velocidade de reprodução e Pular silêncios:** 0,5× a 2× para músicas (até 3× em podcasts/audiobooks) e opção para encurtar silêncios.\n- **Ocultar artistas** do autoplay, Home, Speed Dial e Android Auto.\n- **Salvar na pasta Music/Melo** com metadados e capa para outros apps de música encontrarem.\n- **Taxa de atualização da tela (60/90/máx Hz) e Modo Desempenho**, além de economia real de GPU/bateria parando de redesenhar quando a tela está parada.\n- **Letras aprimoradas:** zoom com dois dedos, ajuste de sincronia tocando em 3 linhas, letras romanizadas e mais fontes.\n- **Temas Google, Brutalist e Apple reconstruídos**, menus mais curtos em subpáginas, nova tela de Baixados, busca recente com humores e **linha atual da letra no Android Auto**.\n\n### Mantido do MeloSCL\n- SoundCloud completo (renovação automática via oauth_refresh_token, curtidas híbridas + **Curtidas do SoundCloud offline**, filtro SoundCloud na Biblioteca, botões rápidos **Spotify / SoundCloud / YouTube Music** na Pesquisa, distorção Liquid Glass no Mini Player, identidade Verde+Laranja e atualizador via update.json).",
     "assets":  [
                    {
-                       "name":  "MeloSCL-v1.6.0-beta.1.apk",
-                       "browser_download_url":  "https://github.com/charleswill22/MeloSCL/releases/download/v1.6.0-beta.1/MeloSCL-v1.6.0-beta.1.apk",
-                       "size":  124723403,
-                       "digest":  "sha256:63b11c28e838f16d4d2fa6d0d17a32e4c46b32139e90586030b4449bea41d79a",
+                       "name":  "MeloSCL-v1.7.0-beta.1.apk",
+                       "browser_download_url":  "https://github.com/charleswill22/MeloSCL/releases/download/v1.7.0-beta.1/MeloSCL-v1.7.0-beta.1.apk",
+                       "size":  127464851,
+                       "digest":  "sha256:bb3d450d34caea43c9fa0e2b860411714ef303199e987a30ac26f59e7536ae90",
                        "state":  "uploaded"
                    }
                ]
