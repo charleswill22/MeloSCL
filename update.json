@@ -1,15 +1,15 @@
 {
-    "tag_name":  "v1.7.0-beta.2",
+    "tag_name":  "v1.7.0-beta.3",
     "draft":  false,
     "prerelease":  true,
-    "html_url":  "https://github.com/charleswill22/MeloSCL/releases/tag/v1.7.0-beta.2",
-    "body":  "## Novidades da v1.7.0-beta.2 (Otimização de Desempenho e Liquid Glass)\n\n### Melhorias de desempenho nesta versão\n- **Compilação em modo Release (phoneRelease):** o app agora é gerado em build Release real (isDebuggable = false), liberando otimizações do ART e do Jetpack Compose para animações, abertura de álbuns e troca de menus muito mais fluidas — mantendo a mesma assinatura para atualizar por cima sem perder logins ou downloads.\n- **Backdrop de popups/menus sob demanda:** a segunda gravação em tela cheia (screenBackdrop) agora só é ativada enquanto algum menu, sheet ou popup translúcido está realmente aberto, evitando trabalho duplo de GPU a cada rolagem e troca de tela.\n- **Pipeline Liquid Glass mais leve:** removidos passes redundantes de \blur(0f) e colorControls neutro (saturação 1.0) nos RenderEffects do tema translúcido, reduzindo o custo de renderização especialmente quando o desfoque está reduzido ou desativado.\n\n### Mantido da v1.7.0-beta.1\n- Base **Melo 1.7.0 oficial** + **SoundCloud integrado ao \"Trocar fonte\" (Change source)**, renovação automática via oauth_refresh_token, curtidas híbridas + **Curtidas do SoundCloud offline**, filtro SoundCloud na Biblioteca, botões rápidos **Spotify / SoundCloud / YouTube Music** na Pesquisa, distorção Liquid Glass no Mini Player e identidade Verde+Laranja.",
+    "html_url":  "https://github.com/charleswill22/MeloSCL/releases/tag/v1.7.0-beta.3",
+    "body":  "## Novidades da v1.7.0-beta.3 (Sincronização Automática de Downloads)\n\n### Novo recurso\n- **Sincronização automática de downloads offline:** se você já escolheu baixar todas as **Curtidas** (Spotify ou SoundCloud) ou qualquer **playlist** (personalizada/local, Spotify, YouTube Music ou SoundCloud), o MeloSCL agora mantém tudo sincronizado automaticamente:\n  - **Novas músicas adicionadas** são baixadas automaticamente em segundo plano.\n  - **Músicas removidas/descurtidas** são apagadas automaticamente do armazenamento (preservando o arquivo caso a mesma música ainda faça parte de outra playlist baixada ou de um download avulso).\n  - **Sincronização com mudanças externas:** ao atualizar a biblioteca, playlists baixadas do Spotify, YouTube Music e SoundCloud também verificam alterações feitas em outros dispositivos.\n- **Controle nas Configurações:** nova opção **Sincronizar downloads automaticamente** em *Configurações → Downloads* (ativada por padrão).\n\n### Mantido das versões anteriores\n- Build **Release (phoneRelease)** otimizada + Liquid Glass leve (screenBackdrop sob demanda e sem passes redundantes), base **Melo 1.7.0**, SoundCloud em *Trocar fonte*, renovação automática via oauth_refresh_token, curtidas híbridas + **Curtidas do SoundCloud offline**, botões rápidos **Spotify / SoundCloud / YouTube Music** na Pesquisa e identidade Verde+Laranja.",
     "assets":  [
                    {
-                       "name":  "MeloSCL-v1.7.0-beta.2.apk",
-                       "browser_download_url":  "https://github.com/charleswill22/MeloSCL/releases/download/v1.7.0-beta.2/MeloSCL-v1.7.0-beta.2.apk",
-                       "size":  110467489,
-                       "digest":  "sha256:e85c707692e714f9cfd5035ce854ff26a43f702f6db92e0a0b8bd378d72095b5",
+                       "name":  "MeloSCL-v1.7.0-beta.3.apk",
+                       "browser_download_url":  "https://github.com/charleswill22/MeloSCL/releases/download/v1.7.0-beta.3/MeloSCL-v1.7.0-beta.3.apk",
+                       "size":  110469581,
+                       "digest":  "sha256:0c3554df3286611a0fc4533b72da77bccb3f801bc4cd82d480d2220ea4fb7f82",
                        "state":  "uploaded"
                    }
                ]

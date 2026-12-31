@@ -1308,6 +1308,13 @@ private fun DownloadsSettings(model: MeloModel, navController: NavHostController
             // Brought from another phone, or the permission taken back since.
             val waits = settings.saveDownloadsToMusic && `in`.melo.playback.MusicFolder.needsPermission(context)
             SwitchSettingItem(
+                stringResource(R.string.settings_auto_sync_downloads_title),
+                stringResource(R.string.settings_auto_sync_downloads_subtitle),
+                settings.autoSyncDownloads,
+                { on -> model.ui.updateSettings { it.copy(autoSyncDownloads = on) } },
+                leadingIcon = { Icon(MeloIcons.Downloaded, null, tint = MaterialTheme.colorScheme.secondary) },
+            )
+            SwitchSettingItem(
                 stringResource(R.string.music_folder_auto_title),
                 stringResource(if (waits) R.string.music_folder_auto_waiting else R.string.music_folder_auto_subtitle),
                 settings.saveDownloadsToMusic,

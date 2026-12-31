@@ -27,4 +27,6 @@
     <string name="music_folder_permission_text">En esta versión de Android, Melo solo puede escribir en la carpeta Música con el permiso de almacenamiento.</string>
     <string name="music_folder_permission_open">Abrir ajustes</string>
     <string name="music_folder_save_all">Guardar todo en la carpeta Música</string>
+    <string name="settings_auto_sync_downloads_title">Sincronizar descargas automáticamente</string>
+    <string name="settings_auto_sync_downloads_subtitle">Descarga automáticamente las canciones nuevas añadidas a Me gusta o playlists descargadas y elimina del almacenamiento las quitadas</string>
 </resources>

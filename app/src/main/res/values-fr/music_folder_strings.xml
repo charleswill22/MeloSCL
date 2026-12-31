@@ -27,4 +27,6 @@
     <string name="music_folder_permission_text">Sur cette version d’Android, Melo ne peut écrire dans le dossier Musique qu’avec l’autorisation de stockage.</string>
     <string name="music_folder_permission_open">Ouvrir les paramètres</string>
     <string name="music_folder_save_all">Tout enregistrer dans le dossier Musique</string>
+    <string name="settings_auto_sync_downloads_title">Synchroniser automatiquement les téléchargements</string>
+    <string name="settings_auto_sync_downloads_subtitle">Télécharge automatiquement les nouveaux titres ajoutés aux Titres likés ou playlists téléchargées et supprime du stockage ceux retirés</string>
 </resources>

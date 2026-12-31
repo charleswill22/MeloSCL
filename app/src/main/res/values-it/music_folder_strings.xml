@@ -27,4 +27,6 @@
     <string name="music_folder_permission_text">Su questa versione di Android, Melo può scrivere nella cartella Musica solo con l’autorizzazione di archiviazione.</string>
     <string name="music_folder_permission_open">Apri impostazioni</string>
     <string name="music_folder_save_all">Salva tutto nella cartella Musica</string>
+    <string name="settings_auto_sync_downloads_title">Sincronizza automaticamente i download</string>
+    <string name="settings_auto_sync_downloads_subtitle">Scarica automaticamente i nuovi brani aggiunti ai Brani che ti piacciono o alle playlist scaricate e rimuove dallo spazio di archiviazione quelli eliminati</string>
 </resources>

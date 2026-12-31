@@ -68,4 +68,49 @@ class DownloadCollectionTest {
         assertTrue(cancelDownloadCollection(requests, playlist.id, emptySet()).isEmpty())
         assertEquals(requests, cancelDownloadCollection(requests, "absent", emptySet()))
     }
+    @Test fun syncDownloadCollectionAddsNewAndRemovesDeletedTracks() {
+        val third = first.copy(id = "spotify:track:third", title = "Third")
+        val requests = mapOf(playlist.id to DownloadCollection(playlist, listOf(first, second)))
+        val result = syncDownloadCollection(requests, playlist, listOf(second, third))
+        assertTrue(result.changed)
+        assertEquals(listOf(third), result.added)
+        assertEquals(listOf(first.id), result.removedIds)
+        assertEquals(listOf(second, third), result.updated.getValue(playlist.id).tracks)
+    }
+    @Test fun syncDownloadCollectionIgnoresUntrackedCollections() {
+        val requests = mapOf(playlist.id to DownloadCollection(playlist, listOf(first)))
+        val other = playlist.copy(id = "spotify:playlist:other", title = "Other")
+        val result = syncDownloadCollection(requests, other, listOf(first, second))
+        assertFalse(result.changed)
+        assertTrue(result.added.isEmpty())
+        assertTrue(result.removedIds.isEmpty())
+        assertEquals(requests, result.updated)
+    }
+    @Test fun syncDownloadCollectionPreservesUnhydratedKnownMembersWhileRemovingUnliked() {
+        val third = first.copy(id = "spotify:track:third", title = "Third")
+        val fourth = first.copy(id = "spotify:track:fourth", title = "Fourth")
+        val requests = mapOf(playlist.id to DownloadCollection(playlist, listOf(first, second, third)))
+        // Only fourth is hydrated so far, second is still in knownMemberIds (unhydrated), first and third were removed.
+        val result = syncDownloadCollection(
+            requests,
+            playlist,
+            tracks = listOf(fourth),
+            knownMemberIds = setOf(fourth.id, second.id),
+        )
+        assertTrue(result.changed)
+        assertEquals(listOf(fourth), result.added)
+        assertEquals(setOf(first.id, third.id), result.removedIds.toSet())
+        assertEquals(listOf(fourth, second), result.updated.getValue(playlist.id).tracks)
+    }
+    @Test fun syncDownloadCollectionGuardsAgainstTransientEmptyUnlessAllowed() {
+        val requests = mapOf(playlist.id to DownloadCollection(playlist, listOf(first, second)))
+        val guarded = syncDownloadCollection(requests, playlist, emptyList(), allowEmpty = false)
+        assertFalse(guarded.changed)
+        assertEquals(requests, guarded.updated)
+
+        val cleared = syncDownloadCollection(requests, playlist, emptyList(), allowEmpty = true)
+        assertTrue(cleared.changed)
+        assertTrue(cleared.updated.isEmpty())
+        assertEquals(setOf(first.id, second.id), cleared.removedIds.toSet())
+    }
 }

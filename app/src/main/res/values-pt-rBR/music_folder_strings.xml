@@ -27,4 +27,6 @@
     <string name="music_folder_permission_text">Nesta versão do Android, o Melo só pode gravar na pasta Música com a permissão de armazenamento.</string>
     <string name="music_folder_permission_open">Abrir configurações</string>
     <string name="music_folder_save_all">Salvar tudo na pasta Música</string>
+    <string name="settings_auto_sync_downloads_title">Sincronizar downloads automaticamente</string>
+    <string name="settings_auto_sync_downloads_subtitle">Baixa automaticamente novas músicas adicionadas às Curtidas ou playlists baixadas e apaga do armazenamento as removidas</string>
 </resources>

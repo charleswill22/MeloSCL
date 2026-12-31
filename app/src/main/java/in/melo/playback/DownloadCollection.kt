@@ -11,6 +11,7 @@ package `in`.melo.playback
 import `in`.melo.data.Music
 import `in`.melo.data.decodePins
 import `in`.melo.data.encodePins
+import `in`.melo.data.isLocalTrack
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.ceil
@@ -43,6 +44,49 @@ internal fun cancelDownloadCollection(
         remaining[track.id] = DownloadCollection(track, listOf(track))
     }
     return remaining
+}
+
+internal data class CollectionSyncResult(
+    val updated: Map<String, DownloadCollection>,
+    val added: List<Music>,
+    val removedIds: List<String>,
+    val changed: Boolean,
+)
+
+/**
+ * Reconciles a downloaded collection with its latest track list.
+ * When [knownMemberIds] is non-null (for example a partially hydrated Liked Songs list whose full
+ * URI set is already known), existing tracks still present in [knownMemberIds] are preserved until
+ * their metadata arrives, while tracks absent from [knownMemberIds] are removed.
+ */
+internal fun syncDownloadCollection(
+    collections: Map<String, DownloadCollection>,
+    item: Music,
+    tracks: List<Music>,
+    knownMemberIds: Set<String>? = null,
+    allowEmpty: Boolean = false,
+): CollectionSyncResult {
+    val existing = collections[item.id] ?: return CollectionSyncResult(collections, emptyList(), emptyList(), changed = false)
+    val incoming = tracks.filterNot(Music::isLocalTrack)
+    val resolved = if (knownMemberIds != null) {
+        val incomingIds = incoming.mapTo(hashSetOf(), Music::id)
+        incoming + existing.tracks.filter { it.id in knownMemberIds && it.id !in incomingIds }
+    } else {
+        incoming
+    }
+    if (resolved.isEmpty() && !allowEmpty) {
+        return CollectionSyncResult(collections, emptyList(), emptyList(), changed = false)
+    }
+    val oldIds = existing.tracks.mapTo(hashSetOf(), Music::id)
+    val newIds = resolved.mapTo(hashSetOf(), Music::id)
+    val added = resolved.filter { it.id !in oldIds }.distinctBy(Music::id)
+    val removedIds = oldIds.filter { it !in newIds }
+    if (added.isEmpty() && removedIds.isEmpty() && existing.item == item && existing.tracks == resolved) {
+        return CollectionSyncResult(collections, emptyList(), emptyList(), changed = false)
+    }
+    val next = LinkedHashMap(collections)
+    if (resolved.isEmpty()) next.remove(item.id) else next[item.id] = DownloadCollection(item, resolved)
+    return CollectionSyncResult(next, added, removedIds, changed = true)
 }
 
 internal fun collectionProgress(

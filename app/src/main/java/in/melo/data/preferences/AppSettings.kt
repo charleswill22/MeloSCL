@@ -185,6 +185,8 @@ data class AppSettings(
     val downloadQualityMobile: String = "high",
     /** Songs are copied to the phone's Music folder as their downloads finish. */
     val saveDownloadsToMusic: Boolean = false,
+    /** Keeps downloaded Liked Songs and playlists synced offline as tracks are added or removed. */
+    val autoSyncDownloads: Boolean = true,
     /** Loudness normalization of Spotify and YouTube Music tracks from the loudness each service publishes. */
     val audioNormalization: Boolean = false,
     /** [`in`.melo.data.settings.OutputPcmMode] name: the PCM format asked of Android where the route can take it. */
@@ -350,7 +352,7 @@ data class AppSettings(
         .put("albumActions", albumActions).put("playlistActions", playlistActions)
         .put("swipeRight", swipeRight).put("swipeLeft", swipeLeft)
         .put("streamingQualityWifi", streamingQualityWifi).put("streamingQualityMobile", streamingQualityMobile)
-        .put("downloadQualityWifi", downloadQualityWifi).put("downloadQualityMobile", downloadQualityMobile).put("saveDownloadsToMusic", saveDownloadsToMusic).put("audioNormalization", audioNormalization)
+        .put("downloadQualityWifi", downloadQualityWifi).put("downloadQualityMobile", downloadQualityMobile).put("saveDownloadsToMusic", saveDownloadsToMusic).put("autoSyncDownloads", autoSyncDownloads).put("audioNormalization", audioNormalization)
         .put("outputPcmMode", outputPcmMode).put("preferUsbDac", preferUsbDac)
         .put("bitPerfectMode", bitPerfectMode).put("usbAllowFixedVolume", usbAllowFixedVolume).put("convertForLimitedDac", convertForLimitedDac)
         .put("animatedCanvas", animatedCanvas).put("canvasOverCellular", canvasOverCellular)
@@ -573,6 +575,7 @@ data class AppSettings(
                 downloadQualityWifi = json.optString("downloadQualityWifi", d.downloadQualityWifi),
                 downloadQualityMobile = json.optString("downloadQualityMobile", d.downloadQualityMobile),
                 saveDownloadsToMusic = json.optBoolean("saveDownloadsToMusic", d.saveDownloadsToMusic),
+                autoSyncDownloads = json.optBoolean("autoSyncDownloads", d.autoSyncDownloads),
                 audioNormalization = json.optBoolean("audioNormalization", d.audioNormalization),
                 outputPcmMode = `in`.melo.data.settings.OutputPcmMode.of(json.optString("outputPcmMode", d.outputPcmMode)).name,
                 preferUsbDac = json.optBoolean("preferUsbDac", d.preferUsbDac),

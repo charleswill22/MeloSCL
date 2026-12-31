@@ -534,6 +534,7 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
             try {
                 val playlists = withContext(Dispatchers.IO) { YouTubeLibrary.libraryPlaylists() }
                 installYouTubePlaylists(playlists)
+                syncDownloadedRemotePlaylists(YTM_PLAYLIST_PREFIX)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (auth: YouTubeAuthRequired) { youTubeAccountLost(auth) }
             catch (failure: Exception) {
@@ -679,7 +680,9 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
                     mutableDetails.update {
                         it + (likesItem.id to DetailUi(CatalogDetail(likesItem, likes, total = likes.size)))
                     }
+                    syncDownloadedCollection(likesItem, likes, allowEmpty = true)
                 }
+                syncDownloadedRemotePlaylists(`in`.melo.data.soundcloud.SC_PLAYLIST_PREFIX)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (auth: `in`.melo.data.soundcloud.SoundCloudAuthRequired) { soundCloudAccountLost(auth) }
             catch (failure: Exception) {
@@ -715,6 +718,7 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
                 preferences.edit { putString(KEY_SOUNDCLOUD_LIKES, encodePins(likes)) }
                 val updatedItem = soundCloudLikesItem() ?: item
                 mutableDetails.update { it + (item.id to DetailUi(CatalogDetail(updatedItem, likes, total = likes.size))) }
+                syncDownloadedCollection(updatedItem, likes, allowEmpty = true)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (auth: `in`.melo.data.soundcloud.SoundCloudAuthRequired) { soundCloudAccountLost(auth) }
             catch (failure: Exception) {
@@ -735,6 +739,7 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
                 tracks.forEach(ui::register)
                 ui.register(playlist)
                 mutableDetails.update { it + (item.id to DetailUi(CatalogDetail(playlist, tracks, total = tracks.size))) }
+                syncDownloadedCollection(playlist, tracks, allowEmpty = true)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (auth: `in`.melo.data.soundcloud.SoundCloudAuthRequired) { soundCloudAccountLost(auth) }
             catch (failure: Exception) {
@@ -789,6 +794,9 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
             mutableDetails.update {
                 it + (likesItem.id to DetailUi(CatalogDetail(likesItem, updatedLikes, total = updatedLikes.size)))
             }
+            if (`in`.melo.data.soundcloud.SoundCloudAccount.info.value?.id != null) {
+                syncDownloadedCollection(likesItem, updatedLikes, allowEmpty = true)
+            }
         }
     }
 
@@ -828,6 +836,7 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
         if (listed.any { it.id == item.id }) installYouTubePlaylists(listed.map {
             if (it.id == item.id) it.copy(title = item.title, imageUrl = it.imageUrl ?: item.imageUrl) else it
         })
+        syncDownloadedCollection(item, detail.tracks, allowEmpty = true)
     }
 
     private fun loadYouTubePlaylist(item: Music, refresh: Boolean) {
@@ -1119,7 +1128,11 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             localPlaylistStore.playlists.collect { playlists ->
-                playlists.forEach { ui.register(it.asMusic()) }
+                playlists.forEach { playlist ->
+                    val music = playlist.asMusic()
+                    ui.register(music)
+                    syncDownloadedCollection(music, playlist.tracks, allowEmpty = true)
+                }
                 val known = mutableDetails.value.keys.filter { it.startsWith(LOCAL_PLAYLIST_PREFIX) }
                 known.forEach(::installLocalPlaylist)
             }
@@ -1357,6 +1370,7 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
                 saveLibrary()
                 withContext(BackgroundRequests) { completeSavedTracks(source) }
                 keepCatalogAvailable()
+                syncDownloadedRemotePlaylists("spotify:playlist:")
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (auth: SpotifyAuthRequired) { accountLost(auth) }
             catch (failure: Exception) {
@@ -1408,6 +1422,9 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
                     known?.let { catalogSource.seed(it.tracks + it.related) }
                     val full = fullDetail(catalogSource, item)
                     withContext(Dispatchers.IO) { store.saveDetail(item.id, full) }
+                    if (item.kind == MusicKind.Playlist && full.nextPage == null) {
+                        syncDownloadedCollection(full.item, full.tracks, allowEmpty = true)
+                    }
                     rememberCover(full)
                     keepCovers(full)
                     delay(BACKGROUND_REQUEST_GAP_MS)
@@ -1497,6 +1514,70 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
             nextPage = visible.savedTracksLoaded.takeIf { size -> size < visible.savedTrackUris.size }?.toString(),
             total = visible.savedTrackCount,
         ))) }
+        if (!loading && (visible.savedTrackUris.isNotEmpty() || visible.savedTrackCount == 0)) {
+            val allowEmpty = visible.savedTrackCount == 0 && visible.savedTrackUris.isEmpty() && online.value && collections != null
+            syncDownloadedCollection(
+                item = ui.likedSongs,
+                tracks = visible.savedTracks,
+                knownMemberIds = visible.savedTrackUris.toSet(),
+                allowEmpty = allowEmpty,
+            )
+        }
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun syncDownloadedCollection(
+        item: Music,
+        tracks: List<Music>,
+        knownMemberIds: Set<String>? = null,
+        allowEmpty: Boolean = false,
+    ) {
+        `in`.melo.playback.DownloadCenter.syncCollection(app, item, tracks, knownMemberIds, allowEmpty)
+    }
+
+    private val downloadSyncJobs = mutableMapOf<String, Job>()
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun syncDownloadedRemotePlaylists(prefix: String) {
+        if (!online.value || !`in`.melo.data.preferences.SettingsStore.get(app).settings.value.autoSyncDownloads) return
+        val targets = `in`.melo.playback.DownloadCenter.collections.value.values
+            .map { it.collection.item }
+            .filter {
+                it.kind == MusicKind.Playlist &&
+                    it.id != LIKED_SONGS &&
+                    it.id != `in`.melo.data.soundcloud.SC_LIKES_ID &&
+                    !it.isLocalPlaylist &&
+                    it.id.startsWith(prefix)
+            }
+        if (targets.isEmpty()) return
+        downloadSyncJobs[prefix]?.cancel()
+        downloadSyncJobs[prefix] = viewModelScope.launch(BackgroundRequests) {
+            for (item in targets) {
+                if (!online.value || !`in`.melo.data.preferences.SettingsStore.get(app).settings.value.autoSyncDownloads) return@launch
+                try {
+                    when {
+                        item.id.startsWith("spotify:playlist:") -> {
+                            val catalogSource = catalog ?: continue
+                            val full = fullDetail(catalogSource, item, atLeast = Int.MAX_VALUE, pageLimit = Int.MAX_VALUE)
+                            if (full.nextPage == null) {
+                                withContext(Dispatchers.IO) { store.saveDetail(item.id, full) }
+                                syncDownloadedCollection(full.item, full.tracks, allowEmpty = true)
+                            }
+                        }
+                        item.id.startsWith(YTM_PLAYLIST_PREFIX) -> {
+                            fetchYouTubePlaylist(item)
+                        }
+                        item.id.startsWith(`in`.melo.data.soundcloud.SC_PLAYLIST_PREFIX) -> {
+                            val pid = item.id.removePrefix(`in`.melo.data.soundcloud.SC_PLAYLIST_PREFIX).toLongOrNull() ?: continue
+                            val (playlist, tracks) = withContext(Dispatchers.IO) { `in`.melo.data.soundcloud.SoundCloudLibrary.fetchPlaylist(pid) }
+                            syncDownloadedCollection(playlist, tracks, allowEmpty = true)
+                        }
+                    }
+                    delay(BACKGROUND_REQUEST_GAP_MS)
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { /* Retry on next library refresh. */ }
+            }
+        }
     }
     fun loadMoreSavedTracks() {
         val source = collections ?: return
@@ -1606,6 +1687,9 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
                 if (item.id.startsWith("spotify:playlist:")) syncSpotifyPlaylistSummary(merged.item, merged.total)
                 rememberCover(merged)
                 if (item.id != LIKED_SONGS) withContext(Dispatchers.IO) { store.saveDetail(item.id, merged) }
+                if (item.kind == MusicKind.Playlist && item.id != LIKED_SONGS && merged.nextPage == null) {
+                    syncDownloadedCollection(merged.item, merged.tracks, allowEmpty = true)
+                }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (auth: SpotifyAuthRequired) { accountLost(auth) }
             catch (failure: Exception) {
@@ -2813,9 +2897,7 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
             mutableDetails.update { it + (playlist.id to DetailUi(updated)) }
             syncSpotifyPlaylistSummary(updated.item, updated.total)
             withContext(Dispatchers.IO) { store.saveDetail(playlist.id, updated) }
-            if (`in`.melo.playback.DownloadCenter.collections.value.containsKey(playlist.id)) {
-                `in`.melo.playback.DownloadCenter.enqueue(app, updated.item, updated.tracks)
-            }
+            syncDownloadedCollection(updated.item, updated.tracks, allowEmpty = true)
         }
     }
 
@@ -2851,6 +2933,11 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
             mutableDetails.update { it + (playlist.id to DetailUi(updated)) }
             syncSpotifyPlaylistSummary(updated.item, updated.total)
             withContext(Dispatchers.IO) { store.saveDetail(playlist.id, updated) }
+            if (updated.nextPage == null) {
+                syncDownloadedCollection(updated.item, updated.tracks, allowEmpty = true)
+            } else {
+                syncDownloadedRemotePlaylists("spotify:playlist:")
+            }
         }
     }
 

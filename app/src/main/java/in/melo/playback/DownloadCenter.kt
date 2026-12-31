@@ -505,6 +505,40 @@ object DownloadCenter {
     /** Compatibility for callers requesting an individual track. */
     fun add(context: Context, track: Music, onFailure: () -> Unit) = enqueue(context, track, listOf(track), onFailure)
 
+    /**
+     * Reconciles a previously downloaded collection with its latest track list:
+     * downloads newly added tracks and removes tracks no longer in the collection
+     * (when no other downloaded collection or single still references them).
+     */
+    fun syncCollection(
+        context: Context,
+        item: Music,
+        tracks: List<Music>,
+        knownMemberIds: Set<String>? = null,
+        allowEmpty: Boolean = false,
+    ) {
+        if (!`in`.melo.data.preferences.SettingsStore.get(context).settings.value.autoSyncDownloads) return
+        manager(context)
+        if (item.id !in records) return
+        val result = syncDownloadCollection(records, item, tracks, knownMemberIds, allowEmpty)
+        if (!result.changed) return
+        records = result.updated.toMap(linkedMapOf())
+        result.added.forEach { track ->
+            failed.remove(track.id)
+            if (mutable.value[track.id]?.failed == true) manager?.removeDownload(track.id)
+        }
+        if (result.removedIds.isNotEmpty()) {
+            removeUnreferenced(result.removedIds)
+        } else {
+            save(); publish()
+        }
+        if (result.added.isNotEmpty() && hasWork()) {
+            runCatching {
+                ContextCompat.startForegroundService(context.applicationContext, Intent(context, MeloDownloadService::class.java))
+            }
+        }
+    }
+
     internal suspend fun prepareNext(): Boolean = coroutineScope {
         if (!NetworkMonitor.online.value) return@coroutineScope false
         val current = manager ?: return@coroutineScope false
