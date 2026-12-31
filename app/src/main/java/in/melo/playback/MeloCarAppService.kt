@@ -101,6 +101,7 @@ internal class MeloCarSession : Session() {
     private var browserFuture: ListenableFuture<MediaBrowser>? = null
     val artCache = CarArtCache(scope)
     private var carMediaSession: MediaSessionCompat? = null
+    private var tokenSentToHost = false
     private var artLoadJob: Job? = null
     private var lastArtUri: Uri? = null
     private var lastArtBitmap: Bitmap? = null
@@ -113,8 +114,17 @@ internal class MeloCarSession : Session() {
                 connectBrowser()
             }
 
+            override fun onStart(owner: LifecycleOwner) {
+                registerTokenWithHost()
+            }
+
+            override fun onResume(owner: LifecycleOwner) {
+                registerTokenWithHost()
+            }
+
             override fun onDestroy(owner: LifecycleOwner) {
                 scope.cancel()
+                tokenSentToHost = false
                 carMediaSession?.apply {
                     isActive = false
                     release()
@@ -143,9 +153,17 @@ internal class MeloCarSession : Session() {
             isActive = true
         }
         carMediaSession = session
+        // Host is not bound yet in ON_CREATE; token is registered once ON_START / onGetTemplate fires.
+    }
+
+    fun registerTokenWithHost(force: Boolean = false) {
+        val session = carMediaSession ?: return
+        if (tokenSentToHost && !force) return
+        if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return
         runCatching {
             carContext.getCarService(MediaPlaybackManager::class.java).registerMediaPlaybackToken(session.sessionToken)
-            android.util.Log.i("MeloCarApp", "Registered Car MediaSessionCompat token: ${session.sessionToken}")
+            tokenSentToHost = true
+            android.util.Log.i("MeloCarApp", "Registered Car MediaSessionCompat token with host: ${session.sessionToken}")
         }.onFailure { android.util.Log.w("MeloCarApp", "registerMediaPlaybackToken failed", it) }
     }
 
@@ -247,6 +265,7 @@ internal class MeloCarSession : Session() {
     }
 
     fun registerPlaybackToken() {
+        registerTokenWithHost()
         mutableBrowser.value?.let(::syncCarMediaSession)
     }
 
@@ -333,6 +352,7 @@ internal class MeloCarHomeScreen(
     }
 
     override fun onGetTemplate(): Template {
+        session.registerTokenWithHost()
         val tabTemplate = TabTemplate.Builder(object : TabTemplate.TabCallback {
             override fun onTabSelected(tabContentId: String) {
                 if (activeTab != tabContentId) {

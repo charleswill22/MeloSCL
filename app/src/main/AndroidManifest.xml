@@ -235,7 +235,7 @@
             android:resource="@xml/automotive_app_desc" />
         <meta-data
             android:name="androidx.car.app.minCarApiLevel"
-            android:value="9" />
+            android:value="8" />
         <!--
           Home-screen widgets. Square and wide are one widget at two starting sizes; the 4×1 is a
           capsule of its own. Not exported: the system delivers APPWIDGET_UPDATE to providers
