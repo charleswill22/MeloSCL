@@ -453,10 +453,11 @@ fun MeloMain(model: MeloModel, pendingSharedLink: String? = null, onSharedLinkHa
             )
     ) {
     `in`.melo.sharedui.adaptive.ProvidePaneLayout {
+    val recordPopupBackdrop = recordBackdrop && `in`.melo.ui.glass.PopupBackdropDemand.activeCount.intValue > 0
     Scaffold(
         modifier = Modifier.fillMaxSize()
             .then(if (ambientBlobs != null) Modifier.ambientTouchHold() else Modifier)
-            .then(if (recordBackdrop) Modifier.layerBackdrop(screenBackdrop) else Modifier),
+            .then(if (recordPopupBackdrop) Modifier.layerBackdrop(screenBackdrop) else Modifier),
         snackbarHost = { SnackbarHost(snackbar) { MeloSnackbar(it) } },
         bottomBar = {
             if (shouldRenderNavigationBar && !rail) {

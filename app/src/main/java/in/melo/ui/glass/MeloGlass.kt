@@ -125,6 +125,24 @@ val LocalAppBackdrop = compositionLocalOf<LayerBackdrop?> { null }
  */
 val LocalPopupBackdrop = compositionLocalOf<LayerBackdrop?> { null }
 
+/**
+ * Tracks whether any popup/sheet/dialog is currently sampling [LocalPopupBackdrop] so the
+ * full-screen backdrop layer is only recorded on demand instead of every scroll/navigation frame.
+ */
+internal object PopupBackdropDemand {
+    val activeCount = androidx.compose.runtime.mutableIntStateOf(0)
+}
+
+@Composable
+internal fun AcquirePopupBackdrop() {
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        PopupBackdropDemand.activeCount.intValue += 1
+        onDispose {
+            PopupBackdropDemand.activeCount.intValue = (PopupBackdropDemand.activeCount.intValue - 1).coerceAtLeast(0)
+        }
+    }
+}
+
 /** Blur needs RenderEffect (Android 12). Below that every style draws as Solid. */
 fun isGlassSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
@@ -199,7 +217,7 @@ fun Modifier.meloGlass(
         return drawBackdrop(
             backdrop = backdrop,
             shape = { shape },
-            effects = { blur(blurPx) },
+            effects = { if (blurPx > 0f) blur(blurPx) },
             highlight = null,
             shadow = null,
             onDrawSurface = { drawRect(fill) },
@@ -216,8 +234,8 @@ fun Modifier.meloGlass(
         backdrop = backdrop,
         shape = { shape },
         effects = {
-            colorControls(saturation = saturation)
-            blur(blurPx)
+            if (kotlin.math.abs(saturation - 1f) > 0.01f) colorControls(saturation = saturation)
+            if (blurPx > 0f) blur(blurPx)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 lens(lensHeightPx, lensAmountPx, depthEffect = true, chromaticAberration = true)
             }

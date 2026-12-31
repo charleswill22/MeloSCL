@@ -49,8 +49,8 @@ android {
         applicationId = resolvedApplicationId
         minSdk = 26
         targetSdk = 36
-        versionCode = 21
-        versionName = "1.7.0-beta.1"
+        versionCode = 22
+        versionName = "1.7.0-beta.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // A fork must never offer the upstream APK as an update.
         buildConfigField("String", "UPDATE_REPOSITORY", "\"$updateRepository\"")
@@ -119,6 +119,10 @@ android {
             keyPassword = releaseSigning.getProperty("keyPassword")
         }
         buildTypes.getByName("release").signingConfig = signingConfigs.getByName("meloRelease")
+    } else {
+        // Keep the same signing certificate as debug builds so release APKs update in place
+        // without losing accounts, likes, or offline downloads.
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("debug")
     }
     // A trial of a smaller APK, for :app:assemblePhoneShrunk only. Release itself is not shrunk: what is
     // left out here has to be tried on a phone first. See proguard-rules.pro.

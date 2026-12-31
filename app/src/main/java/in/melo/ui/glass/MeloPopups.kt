@@ -235,6 +235,7 @@ fun Modifier.meloPopupPanel(shape: Shape, frost: Boolean, colors: MeloMenuColors
     }
     val pages = LocalPopupBackdrop.current
     if (pages != null && LocalMeloSurface.current.style != MeloSurfaceStyle.SOLID && isGlassSupported()) {
+        AcquirePopupBackdrop()
         return clip(shape).meloGlass(shape, carriesText = true, dark = colors.dark, backdrop = pages, underlay = menuScrimColor(colors.dark))
     }
     val base = if (frost) this else shadow(

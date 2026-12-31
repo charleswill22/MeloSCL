@@ -1,15 +1,15 @@
 {
-    "tag_name":  "v1.7.0-beta.1",
+    "tag_name":  "v1.7.0-beta.2",
     "draft":  false,
     "prerelease":  true,
-    "html_url":  "https://github.com/charleswill22/MeloSCL/releases/tag/v1.7.0-beta.1",
-    "body":  "## Novidades da v1.7.0-beta.1 (Base Melo 1.7.0 + SoundCloud em Trocar Fonte)\n\n### Novidades do MeloSCL nesta versão\n- **SoundCloud integrado ao \"Trocar fonte\" (Change source):** agora ao abrir *Trocar fonte* em qualquer música (Spotify, YouTube Music ou SoundCloud), o app também busca cópias no **SoundCloud**, permitindo ouvir prévia antes de escolher, reproduzir, baixar offline e substituir downloads.\n\n### Novidades do Melo 1.7.0 oficial\n- **Player na tela de bloqueio:** 6 visuais (*Cover*, *Quiet*, *Material*, *Poster*, *Lyrics* e *Night*), controles, letra sincronizada e atalhos personalizáveis.\n- **Velocidade de reprodução e Pular silêncios:** 0,5× a 2× para músicas (até 3× em podcasts/audiobooks) e opção para encurtar silêncios.\n- **Ocultar artistas** do autoplay, Home, Speed Dial e Android Auto.\n- **Salvar na pasta Music/Melo** com metadados e capa para outros apps de música encontrarem.\n- **Taxa de atualização da tela (60/90/máx Hz) e Modo Desempenho**, além de economia real de GPU/bateria parando de redesenhar quando a tela está parada.\n- **Letras aprimoradas:** zoom com dois dedos, ajuste de sincronia tocando em 3 linhas, letras romanizadas e mais fontes.\n- **Temas Google, Brutalist e Apple reconstruídos**, menus mais curtos em subpáginas, nova tela de Baixados, busca recente com humores e **linha atual da letra no Android Auto**.\n\n### Mantido do MeloSCL\n- SoundCloud completo (renovação automática via oauth_refresh_token, curtidas híbridas + **Curtidas do SoundCloud offline**, filtro SoundCloud na Biblioteca, botões rápidos **Spotify / SoundCloud / YouTube Music** na Pesquisa, distorção Liquid Glass no Mini Player, identidade Verde+Laranja e atualizador via update.json).",
+    "html_url":  "https://github.com/charleswill22/MeloSCL/releases/tag/v1.7.0-beta.2",
+    "body":  "## Novidades da v1.7.0-beta.2 (Otimização de Desempenho e Liquid Glass)\n\n### Melhorias de desempenho nesta versão\n- **Compilação em modo Release (phoneRelease):** o app agora é gerado em build Release real (isDebuggable = false), liberando otimizações do ART e do Jetpack Compose para animações, abertura de álbuns e troca de menus muito mais fluidas — mantendo a mesma assinatura para atualizar por cima sem perder logins ou downloads.\n- **Backdrop de popups/menus sob demanda:** a segunda gravação em tela cheia (screenBackdrop) agora só é ativada enquanto algum menu, sheet ou popup translúcido está realmente aberto, evitando trabalho duplo de GPU a cada rolagem e troca de tela.\n- **Pipeline Liquid Glass mais leve:** removidos passes redundantes de \blur(0f) e colorControls neutro (saturação 1.0) nos RenderEffects do tema translúcido, reduzindo o custo de renderização especialmente quando o desfoque está reduzido ou desativado.\n\n### Mantido da v1.7.0-beta.1\n- Base **Melo 1.7.0 oficial** + **SoundCloud integrado ao \"Trocar fonte\" (Change source)**, renovação automática via oauth_refresh_token, curtidas híbridas + **Curtidas do SoundCloud offline**, filtro SoundCloud na Biblioteca, botões rápidos **Spotify / SoundCloud / YouTube Music** na Pesquisa, distorção Liquid Glass no Mini Player e identidade Verde+Laranja.",
     "assets":  [
                    {
-                       "name":  "MeloSCL-v1.7.0-beta.1.apk",
-                       "browser_download_url":  "https://github.com/charleswill22/MeloSCL/releases/download/v1.7.0-beta.1/MeloSCL-v1.7.0-beta.1.apk",
-                       "size":  127464851,
-                       "digest":  "sha256:bb3d450d34caea43c9fa0e2b860411714ef303199e987a30ac26f59e7536ae90",
+                       "name":  "MeloSCL-v1.7.0-beta.2.apk",
+                       "browser_download_url":  "https://github.com/charleswill22/MeloSCL/releases/download/v1.7.0-beta.2/MeloSCL-v1.7.0-beta.2.apk",
+                       "size":  110467489,
+                       "digest":  "sha256:e85c707692e714f9cfd5035ce854ff26a43f702f6db92e0a0b8bd378d72095b5",
                        "state":  "uploaded"
                    }
                ]

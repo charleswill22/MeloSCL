@@ -305,6 +305,7 @@ fun MeloBottomSheet(
     val glass = containerColor == null && screen != null &&
         `in`.melo.ui.glass.LocalMeloSurface.current.style != `in`.melo.ui.glass.MeloSurfaceStyle.SOLID &&
         `in`.melo.ui.glass.isGlassSupported()
+    if (glass) `in`.melo.ui.glass.AcquirePopupBackdrop()
     val scrim = `in`.melo.ui.glass.menuScrimColor()
     if (`in`.melo.ui.theme.isBrutalDesign()) {
         // Neo-Brutalism: a solid sheet under one heavy line, right to the screen's edges.
