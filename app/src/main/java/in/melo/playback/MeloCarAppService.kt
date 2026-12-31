@@ -1,0 +1,674 @@
+/*
+ * Copyright (C) 2026 Melo Project
+ *
+ * Licensed under the GNU General Public License, version 3 or later.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.gnu.org/licenses/gpl-3.0.html
+ */
+package `in`.melo.playback
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.LruCache
+import androidx.annotation.DrawableRes
+import androidx.annotation.OptIn
+import androidx.car.app.CarAppService
+import androidx.car.app.CarContext
+import androidx.car.app.Screen
+import androidx.car.app.ScreenManager
+import androidx.car.app.Session
+import androidx.car.app.SessionInfo
+import androidx.car.app.annotations.ExperimentalCarApi
+import androidx.car.app.media.MediaPlaybackManager
+import androidx.car.app.media.model.MediaPlaybackTemplate
+import androidx.car.app.model.Action
+import androidx.car.app.model.CarIcon
+import androidx.car.app.model.GridItem
+import androidx.car.app.model.GridSection
+import androidx.car.app.model.Header
+import androidx.car.app.model.ItemList
+import androidx.car.app.model.Row
+import androidx.car.app.model.RowSection
+import androidx.car.app.model.SearchTemplate
+import androidx.car.app.model.SectionedItemTemplate
+import androidx.car.app.model.Tab
+import androidx.car.app.model.TabContents
+import androidx.car.app.model.TabTemplate
+import androidx.car.app.model.Template
+import androidx.car.app.validation.HostValidator
+import androidx.core.graphics.drawable.IconCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.MediaBrowser
+import androidx.media3.session.MediaConstants
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import `in`.melo.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.resume
+
+/**
+ * Android Auto Templated Media App backed by [MeloPlaybackService] and [AutoLibrary].
+ * Renders Spotify-style tabs, quick-access grid cards, cover shelves, search and the native
+ * Android Auto media playback template + mini-player bar.
+ */
+@OptIn(ExperimentalCarApi::class, UnstableApi::class)
+class MeloCarAppService : CarAppService() {
+    override fun createHostValidator(): HostValidator = HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
+    override fun onCreateSession(sessionInfo: SessionInfo): Session = MeloCarSession()
+}
+
+@OptIn(ExperimentalCarApi::class, UnstableApi::class)
+internal class MeloCarSession : Session() {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val mutableBrowser = MutableStateFlow<MediaBrowser?>(null)
+    val browser: StateFlow<MediaBrowser?> = mutableBrowser.asStateFlow()
+    private var browserFuture: ListenableFuture<MediaBrowser>? = null
+    val artCache = CarArtCache(scope)
+    private var tokenRegistered = false
+
+    init {
+        lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onCreate(owner: LifecycleOwner) {
+                connectBrowser()
+            }
+
+            override fun onDestroy(owner: LifecycleOwner) {
+                scope.cancel()
+                browserFuture?.let(MediaBrowser::releaseFuture)
+                browserFuture = null
+                mutableBrowser.value = null
+            }
+        })
+    }
+
+    private fun connectBrowser() {
+        val token = SessionToken(carContext, ComponentName(carContext, MeloPlaybackService::class.java))
+        val future = MediaBrowser.Builder(carContext, token).buildAsync()
+        browserFuture = future
+        future.addListener({
+            runCatching {
+                val connected = future.get()
+                mutableBrowser.value = connected
+                registerPlaybackToken()
+            }
+        }, carContext.mainExecutor)
+    }
+
+    fun registerPlaybackToken() {
+        if (tokenRegistered) return
+        val platformToken = MeloPlaybackService.activePlatformToken ?: return
+        runCatching {
+            val compatToken = android.support.v4.media.session.MediaSessionCompat.Token.fromToken(platformToken)
+            carContext.getCarService(MediaPlaybackManager::class.java).registerMediaPlaybackToken(compatToken)
+            tokenRegistered = true
+        }
+    }
+
+    fun playItem(item: MediaItem, openNowPlaying: Boolean = true) {
+        val current = mutableBrowser.value ?: return
+        registerPlaybackToken()
+        current.setMediaItems(listOf(item))
+        current.prepare()
+        current.play()
+        if (openNowPlaying) {
+            carContext.getCarService(ScreenManager::class.java).push(MeloCarPlaybackScreen(carContext))
+        }
+    }
+
+    override fun onCreateScreen(intent: Intent): Screen = MeloCarHomeScreen(carContext, this)
+}
+
+@OptIn(ExperimentalCarApi::class, UnstableApi::class)
+internal class MeloCarHomeScreen(
+    carContext: CarContext,
+    private val session: MeloCarSession,
+) : Screen(carContext) {
+    private var activeTab = TAB_HOME
+    private var loading = true
+    private var homeItems: List<MediaItem> = emptyList()
+    private var recentItems: List<MediaItem> = emptyList()
+    private var playlistItems: List<MediaItem> = emptyList()
+    private var libraryItems: List<MediaItem> = emptyList()
+    private var invalidateJob: Job? = null
+
+    init {
+        session.scope.launch {
+            session.browser.collect { browser ->
+                if (browser != null) loadAll(browser)
+            }
+        }
+    }
+
+    private fun scheduleInvalidate() {
+        if (invalidateJob?.isActive == true) return
+        invalidateJob = session.scope.launch {
+            delay(180)
+            invalidate()
+        }
+    }
+
+    private suspend fun loadAll(browser: MediaBrowser) {
+        loading = true
+        invalidate()
+        val home = fetchChildren(browser, AutoLibrary.HOME)
+        val recents = fetchChildren(browser, AutoLibrary.RECENTS)
+        val playlists = fetchChildren(browser, AutoLibrary.PLAYLISTS)
+        val library = fetchChildren(browser, AutoLibrary.LIBRARY)
+        homeItems = home
+        recentItems = recents
+        playlistItems = playlists
+        libraryItems = library
+        loading = false
+        invalidate()
+    }
+
+    override fun onGetTemplate(): Template {
+        val tabTemplate = TabTemplate.Builder(object : TabTemplate.TabCallback {
+            override fun onTabSelected(tabContentId: String) {
+                if (activeTab != tabContentId) {
+                    activeTab = tabContentId
+                    invalidate()
+                }
+            }
+        })
+            .setHeaderAction(Action.APP_ICON)
+            .addTab(tab(TAB_HOME, R.string.nav_bar_home, R.drawable.ic_car_home))
+            .addTab(tab(TAB_RECENTS, R.string.home_recent, R.drawable.ic_car_recent))
+            .addTab(tab(TAB_PLAYLISTS, R.string.library_tab_playlists, R.drawable.ic_car_playlists))
+            .addTab(tab(TAB_LIBRARY, R.string.nav_bar_library, R.drawable.ic_car_library))
+            .setActiveTabContentId(activeTab)
+
+        if (loading) {
+            return tabTemplate.setLoading(true).build()
+        }
+
+        val contentTemplate = when (activeTab) {
+            TAB_HOME -> buildHomeTemplate()
+            TAB_RECENTS -> buildRecentsTemplate()
+            TAB_PLAYLISTS -> buildPlaylistsTemplate()
+            else -> buildLibraryTemplate()
+        }
+        return tabTemplate
+            .setTabContents(TabContents.Builder(contentTemplate).build())
+            .build()
+    }
+
+    private fun tab(id: String, titleRes: Int, @DrawableRes iconRes: Int): Tab =
+        Tab.Builder()
+            .setContentId(id)
+            .setTitle(carContext.getString(titleRes))
+            .setIcon(resourceCarIcon(carContext, iconRes))
+            .build()
+
+    private fun searchAction(): Action =
+        Action.Builder()
+            .setIcon(resourceCarIcon(carContext, R.drawable.ic_car_search))
+            .setOnClickListener { screenManager.push(MeloCarSearchScreen(carContext, session)) }
+            .build()
+
+    private fun buildHomeTemplate(): Template {
+        val builder = SectionedItemTemplate.Builder()
+            .addAction(searchAction())
+
+        // Top quick-access grid (Spotify-style 6 quick cards: Liked Songs + top playlists).
+        val quickGrid = GridSection.Builder()
+            .setItemSize(GridSection.ITEM_SIZE_SMALL)
+        quickGrid.addItem(
+            GridItem.Builder()
+                .setTitle(carContext.getString(R.string.liked_title))
+                .setImage(resourceCarIcon(carContext, R.drawable.ic_car_liked), GridItem.IMAGE_TYPE_ICON)
+                .setOnClickListener {
+                    screenManager.push(
+                        MeloCarCollectionScreen(
+                            carContext,
+                            session,
+                            AutoLibrary.LIKED,
+                            carContext.getString(R.string.liked_title),
+                            asGrid = false,
+                        ),
+                    )
+                }
+                .build(),
+        )
+        val quickPlaylists = playlistItems.filter { it.mediaMetadata.isBrowsable == true }.take(5)
+        quickPlaylists.forEach { item ->
+            quickGrid.addItem(gridItemFor(item, fallbackIcon = R.drawable.ic_car_playlists))
+        }
+        builder.addSection(quickGrid.build())
+
+        // Home feed shelves grouped by section title (cover grids below the quick cards).
+        val recentGroupTitle = carContext.getString(R.string.home_recent)
+        val grouped = LinkedHashMap<String, MutableList<MediaItem>>()
+        homeItems.forEach { item ->
+            val group = item.mediaMetadata.extras?.getString(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_GROUP_TITLE)
+                ?.takeIf { it.isNotBlank() } ?: return@forEach
+            if (group == recentGroupTitle) return@forEach
+            grouped.getOrPut(group) { mutableListOf() }.add(item)
+        }
+        if (grouped.isNotEmpty()) {
+            grouped.entries.take(4).forEach { (title, items) ->
+                val section = GridSection.Builder()
+                    .setTitle(title)
+                    .setItemSize(GridSection.ITEM_SIZE_MEDIUM)
+                items.take(8).forEach { item ->
+                    section.addItem(gridItemFor(item, fallbackIcon = R.drawable.ic_car_playlists))
+                }
+                builder.addSection(section.build())
+            }
+        } else if (recentItems.isNotEmpty()) {
+            val recentSection = RowSection.Builder()
+                .setTitle(recentGroupTitle)
+            recentItems.take(8).forEach { item ->
+                recentSection.addItem(rowFor(item, fallbackIcon = R.drawable.ic_car_recent))
+            }
+            builder.addSection(recentSection.build())
+        }
+
+        return builder.build()
+    }
+
+    private fun buildRecentsTemplate(): Template {
+        val builder = SectionedItemTemplate.Builder()
+            .addAction(searchAction())
+        val section = RowSection.Builder()
+            .setTitle(carContext.getString(R.string.home_recent))
+        if (recentItems.isEmpty()) {
+            section.setNoItemsMessage(carContext.getString(R.string.auto_empty_list))
+        } else {
+            recentItems.take(30).forEach { item ->
+                section.addItem(rowFor(item, fallbackIcon = R.drawable.ic_car_recent))
+            }
+        }
+        builder.addSection(section.build())
+        return builder.build()
+    }
+
+    private fun buildPlaylistsTemplate(): Template {
+        val builder = SectionedItemTemplate.Builder()
+            .addAction(searchAction())
+        val section = GridSection.Builder()
+            .setTitle(carContext.getString(R.string.library_tab_playlists))
+            .setItemSize(GridSection.ITEM_SIZE_MEDIUM)
+        val playableOrBrowsable = playlistItems.filter { it.mediaMetadata.isBrowsable == true || it.mediaMetadata.isPlayable == true }
+        if (playableOrBrowsable.isEmpty()) {
+            section.setNoItemsMessage(carContext.getString(R.string.auto_empty_playlists))
+        } else {
+            playableOrBrowsable.take(30).forEach { item ->
+                section.addItem(gridItemFor(item, fallbackIcon = R.drawable.ic_car_playlists))
+            }
+        }
+        builder.addSection(section.build())
+        return builder.build()
+    }
+
+    private fun buildLibraryTemplate(): Template {
+        val builder = SectionedItemTemplate.Builder()
+            .addAction(searchAction())
+        val section = RowSection.Builder()
+            .setTitle(carContext.getString(R.string.nav_bar_library))
+        val folders = libraryItems.ifEmpty {
+            listOf(
+                folderStub(AutoLibrary.LIKED, R.string.liked_title),
+                folderStub(AutoLibrary.DOWNLOADS, R.string.library_tab_downloads),
+                folderStub(AutoLibrary.ALBUMS, R.string.library_tab_albums),
+                folderStub(AutoLibrary.ARTISTS, R.string.library_tab_artists),
+            )
+        }
+        folders.forEach { item ->
+            val iconRes = when (item.mediaId) {
+                AutoLibrary.LIKED -> R.drawable.ic_car_liked
+                AutoLibrary.DOWNLOADS -> R.drawable.ic_car_downloads
+                AutoLibrary.ALBUMS -> R.drawable.ic_car_albums
+                AutoLibrary.ARTISTS -> R.drawable.ic_car_artists
+                AutoLibrary.QUEUE -> R.drawable.ic_car_queue
+                AutoLibrary.PODCASTS -> R.drawable.ic_car_podcasts
+                AutoLibrary.AUDIOBOOKS -> R.drawable.ic_car_audiobooks
+                AutoLibrary.RECENTS -> R.drawable.ic_car_recent
+                AutoLibrary.PLAYLISTS -> R.drawable.ic_car_playlists
+                else -> R.drawable.ic_car_library
+            }
+            val gridFolder = item.mediaId == AutoLibrary.ALBUMS || item.mediaId == AutoLibrary.ARTISTS || item.mediaId == AutoLibrary.PLAYLISTS
+            val title = item.mediaMetadata.title?.toString().orEmpty().ifBlank { carContext.getString(R.string.nav_bar_library) }
+            section.addItem(
+                Row.Builder()
+                    .setTitle(title)
+                    .setImage(resourceCarIcon(carContext, iconRes), Row.IMAGE_TYPE_ICON)
+                    .setBrowsable(true)
+                    .setOnClickListener {
+                        screenManager.push(MeloCarCollectionScreen(carContext, session, item.mediaId, title, asGrid = gridFolder))
+                    }
+                    .build(),
+            )
+        }
+        builder.addSection(section.build())
+        return builder.build()
+    }
+
+    private fun folderStub(id: String, titleRes: Int): MediaItem =
+        MediaItem.Builder()
+            .setMediaId(id)
+            .setMediaMetadata(
+                androidx.media3.common.MediaMetadata.Builder()
+                    .setTitle(carContext.getString(titleRes))
+                    .setIsBrowsable(true)
+                    .build(),
+            )
+            .build()
+
+    private fun gridItemFor(item: MediaItem, @DrawableRes fallbackIcon: Int): GridItem {
+        val title = item.mediaMetadata.title?.toString().orEmpty().ifBlank { " " }
+        val subtitle = item.mediaMetadata.subtitle?.toString()
+            ?: item.mediaMetadata.artist?.toString()
+        val art = session.artCache.getOrLoad(carContext, item.mediaMetadata.artworkUri, ::scheduleInvalidate)
+        val builder = GridItem.Builder().setTitle(title)
+        if (!subtitle.isNullOrBlank()) builder.setText(subtitle)
+        if (art != null) builder.setImage(art, GridItem.IMAGE_TYPE_LARGE)
+        else builder.setImage(resourceCarIcon(carContext, fallbackIcon), GridItem.IMAGE_TYPE_ICON)
+        builder.setOnClickListener { onItemClick(item) }
+        return builder.build()
+    }
+
+    private fun rowFor(item: MediaItem, @DrawableRes fallbackIcon: Int): Row {
+        val title = item.mediaMetadata.title?.toString().orEmpty().ifBlank { " " }
+        val subtitle = item.mediaMetadata.artist?.toString()
+            ?: item.mediaMetadata.subtitle?.toString()
+        val art = session.artCache.getOrLoad(carContext, item.mediaMetadata.artworkUri, ::scheduleInvalidate)
+        val builder = Row.Builder().setTitle(title)
+        if (!subtitle.isNullOrBlank()) builder.addText(subtitle)
+        if (art != null) builder.setImage(art, Row.IMAGE_TYPE_LARGE)
+        else builder.setImage(resourceCarIcon(carContext, fallbackIcon), Row.IMAGE_TYPE_ICON)
+        val browsable = item.mediaMetadata.isBrowsable == true && item.mediaMetadata.isPlayable != true
+        if (browsable) builder.setBrowsable(true)
+        builder.setOnClickListener { onItemClick(item) }
+        return builder.build()
+    }
+
+    private fun onItemClick(item: MediaItem) {
+        if (item.mediaMetadata.isBrowsable == true && item.mediaMetadata.isPlayable != true) {
+            val title = item.mediaMetadata.title?.toString().orEmpty()
+            screenManager.push(MeloCarCollectionScreen(carContext, session, item.mediaId, title, asGrid = false))
+        } else if (item.mediaMetadata.isPlayable == true) {
+            session.playItem(item)
+        }
+    }
+
+    companion object {
+        private const val TAB_HOME = "car_tab_home"
+        private const val TAB_RECENTS = "car_tab_recents"
+        private const val TAB_PLAYLISTS = "car_tab_playlists"
+        private const val TAB_LIBRARY = "car_tab_library"
+    }
+}
+
+@OptIn(ExperimentalCarApi::class, UnstableApi::class)
+internal class MeloCarCollectionScreen(
+    carContext: CarContext,
+    private val session: MeloCarSession,
+    private val parentId: String,
+    private val title: String,
+    private val asGrid: Boolean,
+) : Screen(carContext) {
+    private var loading = true
+    private var items: List<MediaItem> = emptyList()
+    private var invalidateJob: Job? = null
+
+    init {
+        session.scope.launch {
+            val browser = session.browser.value
+            if (browser != null) {
+                items = fetchChildren(browser, parentId)
+            }
+            loading = false
+            invalidate()
+        }
+    }
+
+    private fun scheduleInvalidate() {
+        if (invalidateJob?.isActive == true) return
+        invalidateJob = session.scope.launch {
+            delay(180)
+            invalidate()
+        }
+    }
+
+    override fun onGetTemplate(): Template {
+        val header = Header.Builder()
+            .setTitle(title.ifBlank { carContext.getString(R.string.app_name) })
+            .setStartHeaderAction(Action.BACK)
+            .build()
+        val builder = SectionedItemTemplate.Builder()
+            .setHeader(header)
+
+        if (loading) {
+            return builder.setLoading(true).build()
+        }
+
+        val interactive = items.filter { it.mediaMetadata.isBrowsable == true || it.mediaMetadata.isPlayable == true }
+        if (asGrid) {
+            val grid = GridSection.Builder().setItemSize(GridSection.ITEM_SIZE_MEDIUM)
+            if (interactive.isEmpty()) {
+                grid.setNoItemsMessage(carContext.getString(R.string.auto_empty_list))
+            } else {
+                interactive.take(40).forEach { item ->
+                    val art = session.artCache.getOrLoad(carContext, item.mediaMetadata.artworkUri, ::scheduleInvalidate)
+                    val g = GridItem.Builder().setTitle(item.mediaMetadata.title?.toString().orEmpty().ifBlank { " " })
+                    val sub = item.mediaMetadata.subtitle?.toString() ?: item.mediaMetadata.artist?.toString()
+                    if (!sub.isNullOrBlank()) g.setText(sub)
+                    if (art != null) g.setImage(art, GridItem.IMAGE_TYPE_LARGE)
+                    else g.setImage(resourceCarIcon(carContext, R.drawable.ic_car_playlists), GridItem.IMAGE_TYPE_ICON)
+                    g.setOnClickListener { openOrPlay(item) }
+                    grid.addItem(g.build())
+                }
+            }
+            builder.addSection(grid.build())
+        } else {
+            val rows = RowSection.Builder()
+            if (interactive.isEmpty()) {
+                rows.setNoItemsMessage(carContext.getString(R.string.auto_empty_list))
+            } else {
+                interactive.take(50).forEach { item ->
+                    val isShuffle = item.mediaId.startsWith(AutoLibrary.SHUFFLE_PLAY_PREFIX)
+                    val art = if (isShuffle) null else session.artCache.getOrLoad(carContext, item.mediaMetadata.artworkUri, ::scheduleInvalidate)
+                    val row = Row.Builder().setTitle(item.mediaMetadata.title?.toString().orEmpty().ifBlank { " " })
+                    val sub = item.mediaMetadata.artist?.toString() ?: item.mediaMetadata.subtitle?.toString()
+                    if (!sub.isNullOrBlank()) row.addText(sub)
+                    if (isShuffle) row.setImage(resourceCarIcon(carContext, R.drawable.ic_car_shuffle), Row.IMAGE_TYPE_ICON)
+                    else if (art != null) row.setImage(art, Row.IMAGE_TYPE_LARGE)
+                    else row.setImage(resourceCarIcon(carContext, R.drawable.ic_car_playlists), Row.IMAGE_TYPE_ICON)
+                    val browsable = item.mediaMetadata.isBrowsable == true && item.mediaMetadata.isPlayable != true
+                    if (browsable) row.setBrowsable(true)
+                    row.setOnClickListener { openOrPlay(item) }
+                    rows.addItem(row.build())
+                }
+            }
+            builder.addSection(rows.build())
+        }
+        return builder.build()
+    }
+
+    private fun openOrPlay(item: MediaItem) {
+        if (item.mediaMetadata.isBrowsable == true && item.mediaMetadata.isPlayable != true) {
+            screenManager.push(
+                MeloCarCollectionScreen(
+                    carContext,
+                    session,
+                    item.mediaId,
+                    item.mediaMetadata.title?.toString().orEmpty(),
+                    asGrid = false,
+                ),
+            )
+        } else if (item.mediaMetadata.isPlayable == true) {
+            session.playItem(item)
+        }
+    }
+}
+
+@OptIn(ExperimentalCarApi::class)
+internal class MeloCarPlaybackScreen(carContext: CarContext) : Screen(carContext) {
+    override fun onGetTemplate(): Template =
+        MediaPlaybackTemplate.Builder()
+            .setHeader(
+                Header.Builder()
+                    .setStartHeaderAction(Action.BACK)
+                    .build(),
+            )
+            .build()
+}
+
+@OptIn(ExperimentalCarApi::class, UnstableApi::class)
+internal class MeloCarSearchScreen(
+    carContext: CarContext,
+    private val session: MeloCarSession,
+) : Screen(carContext) {
+    private var query = ""
+    private var searching = false
+    private var results: List<MediaItem> = emptyList()
+    private var searchJob: Job? = null
+    private var invalidateJob: Job? = null
+
+    private fun scheduleInvalidate() {
+        if (invalidateJob?.isActive == true) return
+        invalidateJob = session.scope.launch {
+            delay(180)
+            invalidate()
+        }
+    }
+
+    private fun runSearch(text: String) {
+        query = text.trim()
+        searchJob?.cancel()
+        if (query.length < 2) {
+            results = emptyList()
+            searching = false
+            invalidate()
+            return
+        }
+        val browser = session.browser.value ?: return
+        searching = true
+        invalidate()
+        searchJob = session.scope.launch {
+            delay(300)
+            runCatching {
+                browser.search(query, null).awaitResult()
+                val found = browser.getSearchResult(query, 0, 20, null).awaitResult()
+                results = found?.value?.toList().orEmpty()
+            }
+            searching = false
+            invalidate()
+        }
+    }
+
+    override fun onGetTemplate(): Template {
+        val list = ItemList.Builder()
+        if (results.isEmpty() && query.length >= 2 && !searching) {
+            list.setNoItemsMessage(carContext.getString(R.string.auto_empty_list))
+        } else {
+            results.take(12).forEach { item ->
+                val art = session.artCache.getOrLoad(carContext, item.mediaMetadata.artworkUri, ::scheduleInvalidate)
+                val row = Row.Builder().setTitle(item.mediaMetadata.title?.toString().orEmpty().ifBlank { " " })
+                val sub = item.mediaMetadata.artist?.toString() ?: item.mediaMetadata.subtitle?.toString()
+                if (!sub.isNullOrBlank()) row.addText(sub)
+                if (art != null) row.setImage(art, Row.IMAGE_TYPE_LARGE)
+                else row.setImage(resourceCarIcon(carContext, R.drawable.ic_car_playlists), Row.IMAGE_TYPE_ICON)
+                val browsable = item.mediaMetadata.isBrowsable == true && item.mediaMetadata.isPlayable != true
+                if (browsable) row.setBrowsable(true)
+                row.setOnClickListener {
+                    if (browsable) {
+                        screenManager.push(
+                            MeloCarCollectionScreen(
+                                carContext,
+                                session,
+                                item.mediaId,
+                                item.mediaMetadata.title?.toString().orEmpty(),
+                                asGrid = false,
+                            ),
+                        )
+                    } else if (item.mediaMetadata.isPlayable == true) {
+                        session.playItem(item)
+                    }
+                }
+                list.addItem(row.build())
+            }
+        }
+        return SearchTemplate.Builder(object : SearchTemplate.SearchCallback {
+            override fun onSearchTextChanged(searchText: String) = runSearch(searchText)
+            override fun onSearchSubmitted(searchTerm: String) = runSearch(searchTerm)
+        })
+            .setHeaderAction(Action.BACK)
+            .setShowKeyboardByDefault(true)
+            .setInitialSearchText(query)
+            .setLoading(searching)
+            .apply { if (!searching) setItemList(list.build()) }
+            .build()
+    }
+}
+
+internal class CarArtCache(private val scope: CoroutineScope) {
+    private val cache = LruCache<String, CarIcon>(64)
+    private val loading = ConcurrentHashMap.newKeySet<String>()
+
+    fun getOrLoad(context: Context, uri: Uri?, onLoaded: () -> Unit): CarIcon? {
+        if (uri == null) return null
+        val key = uri.toString()
+        cache.get(key)?.let { return it }
+        if (!loading.add(key)) return null
+        scope.launch {
+            val icon = withContext(Dispatchers.IO) { decodeCarIcon(context, uri) }
+            loading.remove(key)
+            if (icon != null) {
+                cache.put(key, icon)
+                onLoaded()
+            }
+        }
+        return null
+    }
+
+    private fun decodeCarIcon(context: Context, uri: Uri): CarIcon? = runCatching {
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+        var sample = 1
+        while (maxDim / sample > 256) sample *= 2
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            ?: return null
+        val scaled = if (decoded.width > 192 || decoded.height > 192) {
+            Bitmap.createScaledBitmap(decoded, 192, 192, true).also { if (it !== decoded) decoded.recycle() }
+        } else decoded
+        CarIcon.Builder(IconCompat.createWithBitmap(scaled)).build()
+    }.getOrNull()
+}
+
+private fun resourceCarIcon(context: Context, @DrawableRes resId: Int): CarIcon =
+    CarIcon.Builder(IconCompat.createWithResource(context, resId)).build()
+
+private suspend fun fetchChildren(browser: MediaBrowser, parentId: String): List<MediaItem> =
+    runCatching { browser.getChildren(parentId, 0, 50, null).awaitResult()?.value?.toList().orEmpty() }
+        .getOrDefault(emptyList())
+
+private suspend fun <T> ListenableFuture<T>.awaitResult(): T? = suspendCancellableCoroutine { cont ->
+    addListener({
+        if (cont.isActive) cont.resume(runCatching { get() }.getOrNull())
+    }, { it.run() })
+    cont.invokeOnCancellation { cancel(false) }
+}

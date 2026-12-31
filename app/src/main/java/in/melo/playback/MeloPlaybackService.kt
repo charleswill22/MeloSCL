@@ -361,6 +361,7 @@ class MeloPlaybackService : MediaLibraryService() {
         val car = AutoLibrary(this, effectsScope)
         mediaSession = MediaLibrarySession.Builder(this, player, car).setSessionActivity(intent)
             .setBitmapLoader(covers).build().also(car::attach)
+        activePlatformToken = mediaSession?.platformToken
         carLyrics = CarLyrics(this, player, effectsScope).also { lyrics ->
             car.onCarPresence = lyrics::setCarConnected
             lyrics.start()
@@ -937,6 +938,7 @@ class MeloPlaybackService : MediaLibraryService() {
         crossfade?.release(); crossfade = null
         analyzer?.release(); analyzer = null
         mediaSession?.run { player.release(); release() }; mediaSession = null
+        activePlatformToken = null
         spare?.release(); spare = null
         player = null
         facade = null
@@ -946,6 +948,7 @@ class MeloPlaybackService : MediaLibraryService() {
     internal class YouTubeChain(val recent: CacheDataSource.Factory, val kept: CacheDataSource.Factory)
 
     internal companion object {
+        @Volatile var activePlatformToken: android.media.session.MediaSession.Token? = null
         /** Downloads first, then the recent cache, then the network. Nothing is written to downloads while listening. */
         fun youTubeCacheChain(context: android.content.Context): YouTubeChain {
             val youtube = YouTubeDataSource.Factory(context)

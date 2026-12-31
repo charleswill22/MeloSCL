@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="androidx.car.app.MEDIA_TEMPLATES" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Asked for only by the lock screen player, which opens while Melo is not on screen. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -75,6 +76,16 @@
                 <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="androidx.media3.session.MediaSessionService" />
                 <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+        <!-- Android Auto Templated Media App (SectionedItemTemplate + MediaPlaybackTemplate). -->
+        <service
+            android:name=".playback.MeloCarAppService"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="androidx.car.app.CarAppService" />
+                <category android:name="androidx.car.app.category.MEDIA" />
             </intent-filter>
         </service>
         <!-- Answers as an NFC tag holding a room link, only while the room's Share sheet is open. -->
@@ -219,6 +230,9 @@
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
+        <meta-data
+            android:name="androidx.car.app.minCarApiLevel"
+            android:value="8" />
         <!--
           Home-screen widgets. Square and wide are one widget at two starting sizes; the 4×1 is a
           capsule of its own. Not exported: the system delivers APPWIDGET_UPDATE to providers
