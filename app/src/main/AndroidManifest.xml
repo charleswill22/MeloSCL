@@ -75,6 +75,13 @@
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
+        <!-- Dedicated MediaBrowserServiceCompat for Android Auto (matches Spotify's architecture). -->
+        <service
+            android:name=".playback.MeloMediaBrowserService"
+            android:exported="true">
+            <intent-filter>
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>

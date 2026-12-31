@@ -49,8 +49,8 @@ android {
         applicationId = resolvedApplicationId
         minSdk = 26
         targetSdk = 36
-        versionCode = 30
-        versionName = "1.7.0-beta.10"
+        versionCode = 31
+        versionName = "1.7.0-beta.11"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // A fork must never offer the upstream APK as an update.
         buildConfigField("String", "UPDATE_REPOSITORY", "\"$updateRepository\"")
@@ -208,8 +208,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")
     // Android Auto Templated Media App (SectionedItemTemplate + CondensedSection + MediaPlaybackTemplate).
-    implementation("androidx.car.app:app:1.9.0-alpha04")
-    implementation("androidx.car.app:app-projected:1.9.0-alpha04")
+    implementation("androidx.car.app:app:1.9.0-alpha03")
+    implementation("androidx.car.app:app-projected:1.9.0-alpha03")
     implementation("androidx.media3:media3-datasource:1.11.1")
     implementation("androidx.media3:media3-datasource-okhttp:1.11.1")
     // The lyrics share video: the card over the song, encoded on the device.

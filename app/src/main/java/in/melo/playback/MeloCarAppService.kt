@@ -96,16 +96,23 @@ internal class MeloCarSession : Session() {
     val browser: StateFlow<MediaBrowser?> = mutableBrowser.asStateFlow()
     private var browserFuture: ListenableFuture<MediaBrowser>? = null
     val artCache = CarArtCache(scope)
-    private var registeredToken: android.media.session.MediaSession.Token? = null
+    private var registeredToken: MediaSessionCompat.Token? = null
 
     init {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onCreate(owner: LifecycleOwner) {
                 android.util.Log.i("MeloCarApp", "CarApp API level=${carContext.carAppApiLevel}")
+                MeloMediaBrowserService.ensureStarted(carContext)
                 connectBrowser()
+                scope.launch {
+                    MeloMediaBrowserService.tokenFlow.collect { token ->
+                        if (token != null) registerTokenWithHost()
+                    }
+                }
             }
 
             override fun onStart(owner: LifecycleOwner) {
+                MeloMediaBrowserService.ensureStarted(carContext)
                 registerTokenWithHost()
             }
 
@@ -124,14 +131,13 @@ internal class MeloCarSession : Session() {
     }
 
     fun registerTokenWithHost(force: Boolean = false) {
-        val platformToken = MeloPlaybackService.activePlatformToken ?: return
-        if (registeredToken == platformToken && !force) return
+        val compatToken = MeloMediaBrowserService.activeToken ?: return
+        if (registeredToken == compatToken && !force) return
         if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return
         runCatching {
-            val compatToken = MediaSessionCompat.Token.fromToken(platformToken)
             carContext.getCarService(MediaPlaybackManager::class.java).registerMediaPlaybackToken(compatToken)
-            registeredToken = platformToken
-            android.util.Log.i("MeloCarApp", "Registered Media3 platformToken with host: $compatToken")
+            registeredToken = compatToken
+            android.util.Log.i("MeloCarApp", "Registered MeloMediaBrowserService token with host: $compatToken")
         }.onFailure { android.util.Log.w("MeloCarApp", "registerMediaPlaybackToken failed", it) }
     }
 
