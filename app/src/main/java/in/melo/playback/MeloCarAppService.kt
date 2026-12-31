@@ -18,10 +18,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.net.Uri
-import android.os.Bundle
-import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
-import android.support.v4.media.session.PlaybackStateCompat
 import android.util.LruCache
 import androidx.annotation.DrawableRes
 import androidx.annotation.OptIn
@@ -62,7 +59,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaBrowser
 import androidx.media3.session.MediaConstants
-import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import `in`.melo.R
@@ -100,17 +96,12 @@ internal class MeloCarSession : Session() {
     val browser: StateFlow<MediaBrowser?> = mutableBrowser.asStateFlow()
     private var browserFuture: ListenableFuture<MediaBrowser>? = null
     val artCache = CarArtCache(scope)
-    private var carMediaSession: MediaSessionCompat? = null
-    private var tokenSentToHost = false
-    private var artLoadJob: Job? = null
-    private var lastArtUri: Uri? = null
-    private var lastArtBitmap: Bitmap? = null
+    private var registeredToken: android.media.session.MediaSession.Token? = null
 
     init {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onCreate(owner: LifecycleOwner) {
                 android.util.Log.i("MeloCarApp", "CarApp API level=${carContext.carAppApiLevel}")
-                initCarMediaSession()
                 connectBrowser()
             }
 
@@ -124,12 +115,7 @@ internal class MeloCarSession : Session() {
 
             override fun onDestroy(owner: LifecycleOwner) {
                 scope.cancel()
-                tokenSentToHost = false
-                carMediaSession?.apply {
-                    isActive = false
-                    release()
-                }
-                carMediaSession = null
+                registeredToken = null
                 browserFuture?.let(MediaBrowser::releaseFuture)
                 browserFuture = null
                 mutableBrowser.value = null
@@ -137,103 +123,16 @@ internal class MeloCarSession : Session() {
         })
     }
 
-    private fun initCarMediaSession() {
-        val session = MediaSessionCompat(carContext, "melo-car-media-session").apply {
-            setCallback(object : MediaSessionCompat.Callback() {
-                override fun onPlay() { mutableBrowser.value?.play() }
-                override fun onPause() { mutableBrowser.value?.pause() }
-                override fun onSkipToNext() { mutableBrowser.value?.seekToNext() }
-                override fun onSkipToPrevious() { mutableBrowser.value?.seekToPrevious() }
-                override fun onSeekTo(pos: Long) { mutableBrowser.value?.seekTo(pos) }
-                override fun onCustomAction(action: String?, extras: Bundle?) {
-                    val cmd = action ?: return
-                    mutableBrowser.value?.sendCustomCommand(SessionCommand(cmd, Bundle.EMPTY), Bundle.EMPTY)
-                }
-            })
-            isActive = true
-        }
-        carMediaSession = session
-        // Host is not bound yet in ON_CREATE; token is registered once ON_START / onGetTemplate fires.
-    }
-
     fun registerTokenWithHost(force: Boolean = false) {
-        val session = carMediaSession ?: return
-        if (tokenSentToHost && !force) return
+        val platformToken = MeloPlaybackService.activePlatformToken ?: return
+        if (registeredToken == platformToken && !force) return
         if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return
         runCatching {
-            carContext.getCarService(MediaPlaybackManager::class.java).registerMediaPlaybackToken(session.sessionToken)
-            tokenSentToHost = true
-            android.util.Log.i("MeloCarApp", "Registered Car MediaSessionCompat token with host: ${session.sessionToken}")
+            val compatToken = MediaSessionCompat.Token.fromToken(platformToken)
+            carContext.getCarService(MediaPlaybackManager::class.java).registerMediaPlaybackToken(compatToken)
+            registeredToken = platformToken
+            android.util.Log.i("MeloCarApp", "Registered Media3 platformToken with host: $compatToken")
         }.onFailure { android.util.Log.w("MeloCarApp", "registerMediaPlaybackToken failed", it) }
-    }
-
-    private fun syncCarMediaSession(player: MediaBrowser) {
-        val session = carMediaSession ?: return
-        val item = player.currentMediaItem
-        val meta = item?.mediaMetadata
-        val title = meta?.title?.toString().orEmpty()
-        val artist = meta?.artist?.toString() ?: meta?.subtitle?.toString().orEmpty()
-        val album = meta?.albumTitle?.toString().orEmpty()
-        val duration = player.duration.takeIf { it > 0 } ?: 0L
-        val artUri = meta?.artworkUri
-
-        if (title.isNotBlank() || artist.isNotBlank()) {
-            val mdBuilder = MediaMetadataCompat.Builder()
-                .putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, item?.mediaId ?: "")
-                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
-                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist)
-                .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, album)
-                .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration)
-            if (artUri != null) {
-                mdBuilder.putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI, artUri.toString())
-                if (artUri == lastArtUri && lastArtBitmap != null) {
-                    mdBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, lastArtBitmap)
-                } else {
-                    loadArtForSession(artUri, player)
-                }
-            }
-            session.setMetadata(mdBuilder.build())
-        }
-
-        val stateCode = when {
-            player.playbackState == Player.STATE_BUFFERING -> PlaybackStateCompat.STATE_BUFFERING
-            player.isPlaying -> PlaybackStateCompat.STATE_PLAYING
-            player.playbackState == Player.STATE_READY || item != null -> PlaybackStateCompat.STATE_PAUSED
-            else -> PlaybackStateCompat.STATE_NONE
-        }
-        val actions = PlaybackStateCompat.ACTION_PLAY or
-            PlaybackStateCompat.ACTION_PAUSE or
-            PlaybackStateCompat.ACTION_PLAY_PAUSE or
-            PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
-            PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
-            PlaybackStateCompat.ACTION_SEEK_TO
-
-        val pbBuilder = PlaybackStateCompat.Builder()
-            .setActions(actions)
-            .setState(stateCode, player.currentPosition.coerceAtLeast(0L), if (player.isPlaying) 1f else 0f)
-            .addCustomAction(
-                AutoLibrary.COMMAND_SHUFFLE,
-                carContext.getString(R.string.car_shuffle_off),
-                R.drawable.ic_car_shuffle,
-            )
-            .addCustomAction(
-                AutoLibrary.COMMAND_LIKE,
-                carContext.getString(R.string.car_like),
-                R.drawable.ic_car_like,
-            )
-        session.setPlaybackState(pbBuilder.build())
-    }
-
-    private fun loadArtForSession(uri: Uri, player: MediaBrowser) {
-        artLoadJob?.cancel()
-        artLoadJob = scope.launch {
-            val bmp = withContext(Dispatchers.IO) { decodeBitmap(carContext, uri, 320) }
-            if (bmp != null) {
-                lastArtUri = uri
-                lastArtBitmap = bmp
-                syncCarMediaSession(player)
-            }
-        }
     }
 
     private fun connectBrowser() {
@@ -244,19 +143,16 @@ internal class MeloCarSession : Session() {
             runCatching {
                 val connected = future.get()
                 mutableBrowser.value = connected
-                syncCarMediaSession(connected)
+                registerTokenWithHost()
                 connected.addListener(object : Player.Listener {
                     override fun onEvents(player: Player, events: Player.Events) {
                         if (events.containsAny(
                                 Player.EVENT_MEDIA_ITEM_TRANSITION,
-                                Player.EVENT_MEDIA_METADATA_CHANGED,
                                 Player.EVENT_IS_PLAYING_CHANGED,
                                 Player.EVENT_PLAYBACK_STATE_CHANGED,
-                                Player.EVENT_POSITION_DISCONTINUITY,
-                                Player.EVENT_TIMELINE_CHANGED,
                             )
                         ) {
-                            syncCarMediaSession(connected)
+                            registerTokenWithHost()
                         }
                     }
                 })
@@ -266,7 +162,6 @@ internal class MeloCarSession : Session() {
 
     fun registerPlaybackToken() {
         registerTokenWithHost()
-        mutableBrowser.value?.let(::syncCarMediaSession)
     }
 
     fun openNowPlaying() {

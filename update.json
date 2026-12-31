@@ -1,15 +1,15 @@
 {
-    "tag_name":  "v1.7.0-beta.9",
+    "tag_name":  "v1.7.0-beta.10",
     "draft":  false,
     "prerelease":  true,
-    "html_url":  "https://github.com/charleswill22/MeloSCL/releases/tag/v1.7.0-beta.9",
-    "body":  "## Novidades da v1.7.0-beta.9 (Correção do Registro do Token de Mídia no Android Auto)\n\n### Correção nesta versão\n- **Android Auto (MeloCarAppService):** movido o registro de MediaPlaybackManager.registerMediaPlaybackToken(...) para ON_START / ON_RESUME / onGetTemplate (após o host do Android Auto estar conectado), corrigindo o erro Could not retrieve host while dispatching call registerMediaSessionToken que impedia o mini-player flutuante, o MediaPlaybackTemplate e o card do painel de carregarem.\n- **minCarApiLevel alinhado para 8** (mesmo padrão do Spotify).\n\n### Mantido das versões anteriores\n- **Android Auto estilo Spotify** (barras horizontais com playlists do Spotify no topo + estantes grandes quadradas + busca integrada), ponte MediaSessionCompat, **sincronização automática de downloads offline**, build **Release (phoneRelease)** otimizada, Liquid Glass leve, base **Melo 1.7.0**, SoundCloud em *Trocar fonte*, renovação automática via oauth_refresh_token, curtidas híbridas + **Curtidas do SoundCloud offline** e identidade Verde+Laranja.",
+    "html_url":  "https://github.com/charleswill22/MeloSCL/releases/tag/v1.7.0-beta.10",
+    "body":  "## Novidades da v1.7.0-beta.10 (Ajuste de Manifesto e Sessão Única no Android Auto)\n\n### Correções nesta versão\n- **Manifesto alinhado ao Spotify:** adicionadas a ação MEDIA_SHOW_PLAYBACK_VIEW e as categorias DEFAULT e MEDIA no intent-filter de SHOW_MEDIA_PLAYBACK do MeloCarAppService.\n- **Sessão de mídia única:** removida a ponte duplicada melo-car-media-session, registrando diretamente o platformToken da sessão Media3 principal do MeloPlaybackService em ON_START / ON_RESUME / onGetTemplate (após o host estar conectado).\n\n### Mantido das versões anteriores\n- **Android Auto estilo Spotify** (barras horizontais com playlists do Spotify no topo + estantes grandes quadradas + busca integrada), **sincronização automática de downloads offline**, build **Release (phoneRelease)** otimizada, Liquid Glass leve, base **Melo 1.7.0**, SoundCloud em *Trocar fonte*, renovação automática via oauth_refresh_token, curtidas híbridas + **Curtidas do SoundCloud offline** e identidade Verde+Laranja.",
     "assets":  [
                    {
-                       "name":  "MeloSCL-v1.7.0-beta.9.apk",
-                       "browser_download_url":  "https://github.com/charleswill22/MeloSCL/releases/download/v1.7.0-beta.9/MeloSCL-v1.7.0-beta.9.apk",
-                       "size":  110932318,
-                       "digest":  "sha256:13c55a2fd59bb9a7bc5508f00f7d1c3b7618f29f63b54a16db24d5af0ea3f8db",
+                       "name":  "MeloSCL-v1.7.0-beta.10.apk",
+                       "browser_download_url":  "https://github.com/charleswill22/MeloSCL/releases/download/v1.7.0-beta.10/MeloSCL-v1.7.0-beta.10.apk",
+                       "size":  110932378,
+                       "digest":  "sha256:8b2021d0e863c596f567ab3efe33362ea60a212ce2c9577cc5ff27ff5f19bade",
                        "state":  "uploaded"
                    }
                ]
