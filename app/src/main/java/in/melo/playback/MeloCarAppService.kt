@@ -13,6 +13,10 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
 import android.net.Uri
 import android.util.LruCache
 import androidx.annotation.DrawableRes
@@ -24,11 +28,14 @@ import androidx.car.app.ScreenManager
 import androidx.car.app.Session
 import androidx.car.app.SessionInfo
 import androidx.car.app.annotations.ExperimentalCarApi
+import androidx.car.app.media.MediaConstants as CarMediaConstants
 import androidx.car.app.media.MediaPlaybackManager
 import androidx.car.app.media.model.MediaPlaybackTemplate
 import androidx.car.app.model.Action
 import androidx.car.app.model.CarColor
 import androidx.car.app.model.CarIcon
+import androidx.car.app.model.CondensedItem
+import androidx.car.app.model.CondensedSection
 import androidx.car.app.model.GridItem
 import androidx.car.app.model.GridSection
 import androidx.car.app.model.Header
@@ -42,6 +49,7 @@ import androidx.car.app.model.TabContents
 import androidx.car.app.model.TabTemplate
 import androidx.car.app.model.Template
 import androidx.car.app.validation.HostValidator
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -69,8 +77,9 @@ import kotlin.coroutines.resume
 
 /**
  * Android Auto Templated Media App backed by [MeloPlaybackService] and [AutoLibrary].
- * Renders Spotify-style tabs, quick-access grid cards, cover shelves, search and the native
- * Android Auto media playback template + mini-player bar.
+ * Renders Spotify-style tabs, 2-column compact bar cards at the top (CondensedSection),
+ * large square cover grids below (GridSection), integrated search, and the native Android Auto
+ * floating mini-player + full playback template.
  */
 @OptIn(ExperimentalCarApi::class, UnstableApi::class)
 class MeloCarAppService : CarAppService() {
@@ -90,6 +99,7 @@ internal class MeloCarSession : Session() {
     init {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onCreate(owner: LifecycleOwner) {
+                android.util.Log.i("MeloCarApp", "CarApp API level=${carContext.carAppApiLevel}")
                 connectBrowser()
             }
 
@@ -125,6 +135,14 @@ internal class MeloCarSession : Session() {
         }
     }
 
+    fun openNowPlaying() {
+        registerPlaybackToken()
+        val manager = carContext.getCarService(ScreenManager::class.java)
+        if (manager.top !is MeloCarPlaybackScreen) {
+            manager.push(MeloCarPlaybackScreen(carContext))
+        }
+    }
+
     fun playItem(item: MediaItem, openNowPlaying: Boolean = true) {
         val current = mutableBrowser.value ?: return
         registerPlaybackToken()
@@ -132,11 +150,25 @@ internal class MeloCarSession : Session() {
         current.prepare()
         current.play()
         if (openNowPlaying) {
-            carContext.getCarService(ScreenManager::class.java).push(MeloCarPlaybackScreen(carContext))
+            openNowPlaying()
         }
     }
 
-    override fun onCreateScreen(intent: Intent): Screen = MeloCarHomeScreen(carContext, this)
+    override fun onCreateScreen(intent: Intent): Screen {
+        val home = MeloCarHomeScreen(carContext, this)
+        if (intent.action == CarMediaConstants.ACTION_SHOW_MEDIA_PLAYBACK) {
+            carContext.getCarService(ScreenManager::class.java).push(home)
+            return MeloCarPlaybackScreen(carContext)
+        }
+        return home
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == CarMediaConstants.ACTION_SHOW_MEDIA_PLAYBACK) {
+            openNowPlaying()
+        }
+    }
 }
 
 @OptIn(ExperimentalCarApi::class, UnstableApi::class)
@@ -151,6 +183,7 @@ internal class MeloCarHomeScreen(
     private var playlistItems: List<MediaItem> = emptyList()
     private var libraryItems: List<MediaItem> = emptyList()
     private var invalidateJob: Job? = null
+    private val likedBadgeIcon by lazy { gradientTileIcon(carContext, 0xFF1DB954.toInt(), 0xFFFF6A00.toInt(), R.drawable.ic_car_liked) }
 
     init {
         session.scope.launch {
@@ -180,6 +213,7 @@ internal class MeloCarHomeScreen(
         playlistItems = playlists
         libraryItems = library
         loading = false
+        session.registerPlaybackToken()
         invalidate()
     }
 
@@ -232,33 +266,61 @@ internal class MeloCarHomeScreen(
         val builder = SectionedItemTemplate.Builder()
             .addAction(searchAction())
 
-        // Top quick-access grid (Spotify-style 6 quick cards: Liked Songs + top playlists).
-        val quickGrid = GridSection.Builder()
-            .setItemSize(GridSection.ITEM_SIZE_SMALL)
-        quickGrid.addItem(
-            GridItem.Builder()
-                .setTitle(carContext.getString(R.string.liked_title))
-                .setImage(resourceCarIcon(carContext, R.drawable.ic_car_liked), GridItem.IMAGE_TYPE_ICON)
-                .setOnClickListener {
-                    screenManager.push(
-                        MeloCarCollectionScreen(
-                            carContext,
-                            session,
-                            AutoLibrary.LIKED,
-                            carContext.getString(R.string.liked_title),
-                            asGrid = false,
-                        ),
-                    )
-                }
-                .build(),
-        )
-        val quickPlaylists = playlistItems.filter { it.mediaMetadata.isBrowsable == true }.take(5)
-        quickPlaylists.forEach { item ->
-            quickGrid.addItem(gridItemFor(item, fallbackIcon = R.drawable.ic_car_playlists))
-        }
-        builder.addSection(quickGrid.build())
+        val browsablePlaylists = playlistItems.filter { it.mediaMetadata.isBrowsable == true }
+        val quickPlaylists = browsablePlaylists.take(5)
 
-        // Home feed shelves grouped by section title (cover grids below the quick cards).
+        // Top section: Spotify-style 2-column horizontal bar cards (Liked Songs + top 5 playlists).
+        if (carContext.carAppApiLevel >= 9) {
+            val quickBars = CondensedSection.Builder()
+                .setIncompleteLastRowStrategy(CondensedSection.INCOMPLETE_LAST_ROW_AS_IS)
+            quickBars.addItem(
+                CondensedItem.Builder()
+                    .setTitle(carContext.getString(R.string.liked_title))
+                    .setLeadingImage(likedBadgeIcon, CondensedItem.IMAGE_TYPE_LARGE)
+                    .setOnClickListener {
+                        screenManager.push(
+                            MeloCarCollectionScreen(
+                                carContext,
+                                session,
+                                AutoLibrary.LIKED,
+                                carContext.getString(R.string.liked_title),
+                                asGrid = false,
+                            ),
+                        )
+                    }
+                    .build(),
+            )
+            quickPlaylists.forEach { item ->
+                quickBars.addItem(condensedBarFor(item, fallbackIcon = R.drawable.ic_car_playlists))
+            }
+            builder.addSection(quickBars.build())
+        } else {
+            val quickGrid = GridSection.Builder()
+                .setItemSize(GridSection.ITEM_SIZE_SMALL)
+            quickGrid.addItem(
+                GridItem.Builder()
+                    .setTitle(carContext.getString(R.string.liked_title))
+                    .setImage(likedBadgeIcon, GridItem.IMAGE_TYPE_LARGE)
+                    .setOnClickListener {
+                        screenManager.push(
+                            MeloCarCollectionScreen(
+                                carContext,
+                                session,
+                                AutoLibrary.LIKED,
+                                carContext.getString(R.string.liked_title),
+                                asGrid = false,
+                            ),
+                        )
+                    }
+                    .build(),
+            )
+            quickPlaylists.forEach { item ->
+                quickGrid.addItem(gridItemFor(item, fallbackIcon = R.drawable.ic_car_playlists))
+            }
+            builder.addSection(quickGrid.build())
+        }
+
+        // Below: suggested shelves with large square artwork and short text underneath.
         val recentGroupTitle = carContext.getString(R.string.home_recent)
         val grouped = LinkedHashMap<String, MutableList<MediaItem>>()
         homeItems.forEach { item ->
@@ -271,19 +333,37 @@ internal class MeloCarHomeScreen(
             grouped.entries.take(4).forEach { (title, items) ->
                 val section = GridSection.Builder()
                     .setTitle(title)
-                    .setItemSize(GridSection.ITEM_SIZE_MEDIUM)
+                    .setItemSize(GridSection.ITEM_SIZE_LARGE)
+                    .apply {
+                        if (carContext.carAppApiLevel >= 9) {
+                            setIncompleteLastRowStrategy(GridSection.INCOMPLETE_LAST_ROW_TRUNCATE)
+                        }
+                    }
                 items.take(8).forEach { item ->
                     section.addItem(gridItemFor(item, fallbackIcon = R.drawable.ic_car_playlists))
                 }
                 builder.addSection(section.build())
             }
-        } else if (recentItems.isNotEmpty()) {
-            val recentSection = RowSection.Builder()
-                .setTitle(recentGroupTitle)
-            recentItems.take(8).forEach { item ->
-                recentSection.addItem(rowFor(item, fallbackIcon = R.drawable.ic_car_recent))
+        } else {
+            val remainingPlaylists = browsablePlaylists.drop(5)
+            if (remainingPlaylists.isNotEmpty()) {
+                val morePlaylists = GridSection.Builder()
+                    .setTitle(carContext.getString(R.string.library_tab_playlists))
+                    .setItemSize(GridSection.ITEM_SIZE_LARGE)
+                remainingPlaylists.take(8).forEach { item ->
+                    morePlaylists.addItem(gridItemFor(item, fallbackIcon = R.drawable.ic_car_playlists))
+                }
+                builder.addSection(morePlaylists.build())
             }
-            builder.addSection(recentSection.build())
+            if (recentItems.isNotEmpty()) {
+                val recentGrid = GridSection.Builder()
+                    .setTitle(recentGroupTitle)
+                    .setItemSize(GridSection.ITEM_SIZE_LARGE)
+                recentItems.take(8).forEach { item ->
+                    recentGrid.addItem(gridItemFor(item, fallbackIcon = R.drawable.ic_car_recent))
+                }
+                builder.addSection(recentGrid.build())
+            }
         }
 
         return builder.build()
@@ -310,7 +390,7 @@ internal class MeloCarHomeScreen(
             .addAction(searchAction())
         val section = GridSection.Builder()
             .setTitle(carContext.getString(R.string.library_tab_playlists))
-            .setItemSize(GridSection.ITEM_SIZE_MEDIUM)
+            .setItemSize(GridSection.ITEM_SIZE_LARGE)
         val playableOrBrowsable = playlistItems.filter { it.mediaMetadata.isBrowsable == true || it.mediaMetadata.isPlayable == true }
         if (playableOrBrowsable.isEmpty()) {
             section.setNoItemsMessage(carContext.getString(R.string.auto_empty_playlists))
@@ -376,6 +456,19 @@ internal class MeloCarHomeScreen(
                     .build(),
             )
             .build()
+
+    private fun condensedBarFor(item: MediaItem, @DrawableRes fallbackIcon: Int): CondensedItem {
+        val title = item.mediaMetadata.title?.toString().orEmpty().ifBlank { " " }
+        val art = session.artCache.getOrLoad(carContext, item.mediaMetadata.artworkUri, ::scheduleInvalidate)
+        return CondensedItem.Builder()
+            .setTitle(title)
+            .setLeadingImage(
+                art ?: resourceCarIcon(carContext, fallbackIcon),
+                if (art != null) CondensedItem.IMAGE_TYPE_LARGE else CondensedItem.IMAGE_TYPE_SMALL,
+            )
+            .setOnClickListener { onItemClick(item) }
+            .build()
+    }
 
     private fun gridItemFor(item: MediaItem, @DrawableRes fallbackIcon: Int): GridItem {
         val title = item.mediaMetadata.title?.toString().orEmpty().ifBlank { " " }
@@ -467,7 +560,7 @@ internal class MeloCarCollectionScreen(
 
         val interactive = items.filter { it.mediaMetadata.isBrowsable == true || it.mediaMetadata.isPlayable == true }
         if (asGrid) {
-            val grid = GridSection.Builder().setItemSize(GridSection.ITEM_SIZE_MEDIUM)
+            val grid = GridSection.Builder().setItemSize(GridSection.ITEM_SIZE_LARGE)
             if (interactive.isEmpty()) {
                 grid.setNoItemsMessage(carContext.getString(R.string.auto_empty_list))
             } else {
@@ -663,6 +756,24 @@ internal class CarArtCache(private val scope: CoroutineScope) {
 
 private fun resourceCarIcon(context: Context, @DrawableRes resId: Int): CarIcon =
     CarIcon.Builder(IconCompat.createWithResource(context, resId)).build()
+
+/** Renders a square gradient tile with a centered white icon (e.g. Liked Songs card). */
+private fun gradientTileIcon(context: Context, startColor: Int, endColor: Int, @DrawableRes iconRes: Int): CarIcon {
+    val size = 192
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(0f, 0f, size.toFloat(), size.toFloat(), startColor, endColor, Shader.TileMode.CLAMP)
+    }
+    canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), paint)
+    ContextCompat.getDrawable(context, iconRes)?.mutate()?.let { drawable ->
+        drawable.setTint(0xFFFFFFFF.toInt())
+        val pad = size / 4
+        drawable.setBounds(pad, pad, size - pad, size - pad)
+        drawable.draw(canvas)
+    }
+    return CarIcon.Builder(IconCompat.createWithBitmap(bitmap)).build()
+}
 
 private suspend fun fetchChildren(browser: MediaBrowser, parentId: String): List<MediaItem> =
     runCatching { browser.getChildren(parentId, 0, 50, null).awaitResult()?.value?.toList().orEmpty() }

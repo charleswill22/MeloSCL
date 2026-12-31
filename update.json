@@ -1,15 +1,15 @@
 {
-    "tag_name":  "v1.7.0-beta.5",
+    "tag_name":  "v1.7.0-beta.6",
     "draft":  false,
     "prerelease":  true,
-    "html_url":  "https://github.com/charleswill22/MeloSCL/releases/tag/v1.7.0-beta.5",
-    "body":  "## Novidades da v1.7.0-beta.5 (Correção do Android Auto Estilo Spotify)\n\n### Correção nesta versão\n- **Android Auto (MeloCarAppService):** adicionada a cor de fundo obrigatória (setBackgroundColor) ao botão flutuante de busca do SectionedItemTemplate, corrigindo o erro inesperado ao abrir o MeloSCL na tela do Android Auto.\n\n### Mantido das versões anteriores\n- **Nova interface Android Auto com Templated Media Apps** (TabTemplate, SectionedItemTemplate, GridSection/RowSection, SearchTemplate, MediaPlaybackTemplate + mini-player nativo), **sincronização automática de downloads offline**, build **Release (phoneRelease)** otimizada, Liquid Glass leve, base **Melo 1.7.0**, SoundCloud em *Trocar fonte*, renovação automática via oauth_refresh_token, curtidas híbridas + **Curtidas do SoundCloud offline**, botões rápidos na Pesquisa e identidade Verde+Laranja.",
+    "html_url":  "https://github.com/charleswill22/MeloSCL/releases/tag/v1.7.0-beta.6",
+    "body":  "## Novidades da v1.7.0-beta.6 (Android Auto Car API 9 — Barras no Topo, Capas Grandes e Mini-Player Flutuante)\n\n### Melhorias no Android Auto\n- **Barras em 2 colunas no topo (CondensedSection + CondensedItem):** *Músicas Curtidas* (com capa em degradê Verde+Laranja) + suas 5 principais playlists (incluindo *Curtidas do SoundCloud*) em formato de barra horizontal compacta igual ao Spotify.\n- **Estantes sugeridas com fotos grandes quadradas (GridSection.ITEM_SIZE_LARGE):** capas grandes em grade com título e subtítulo resumido logo abaixo das barras.\n- **Mini-player flutuante nativo (Car API 9 / \u0007ndroidx.car.app:app:1.9.0-alpha04):** suporte a ACTION_SHOW_MEDIA_PLAYBACK no manifesto e em onNewIntent para exibir e abrir a barra de reprodução sobreposta no rodapé com controles de mídia.\n\n### Mantido das versões anteriores\n- **Sincronização automática de downloads offline**, build **Release (phoneRelease)** otimizada, Liquid Glass leve, base **Melo 1.7.0**, SoundCloud em *Trocar fonte*, renovação automática via oauth_refresh_token, curtidas híbridas + **Curtidas do SoundCloud offline**, botões rápidos na Pesquisa e identidade Verde+Laranja.",
     "assets":  [
                    {
-                       "name":  "MeloSCL-v1.7.0-beta.5.apk",
-                       "browser_download_url":  "https://github.com/charleswill22/MeloSCL/releases/download/v1.7.0-beta.5/MeloSCL-v1.7.0-beta.5.apk",
-                       "size":  110899494,
-                       "digest":  "sha256:5899dd8b7f507a0ee927d9eeaebfdbc50961d1b6addf6a15ff85aec01124915d",
+                       "name":  "MeloSCL-v1.7.0-beta.6.apk",
+                       "browser_download_url":  "https://github.com/charleswill22/MeloSCL/releases/download/v1.7.0-beta.6/MeloSCL-v1.7.0-beta.6.apk",
+                       "size":  110932310,
+                       "digest":  "sha256:188ad6fc6b2138682757cba15ff383a1dadb9dd8ed27024ac0e98f476680fa48",
                        "state":  "uploaded"
                    }
                ]
